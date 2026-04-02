@@ -1,0 +1,153 @@
+---
+title: "Fortran interface"
+description: "Call HiGHS from Fortran using ISO C binding wrappers that map directly onto the HiGHS C API."
+---
+
+<Note>
+  The Fortran interface is **not included in the default build**. Enable it by passing `-DFORTRAN=ON` to CMake:
+
+  ```bash
+  cmake -S. -Bbuild -DFORTRAN=ON
+  cmake --build build --parallel
+  ```
+</Note>
+
+## Overview
+
+The Fortran module lives in `highs/interfaces/highs_fortran_api.f90`. Every subroutine and function is a thin `bind(c)` wrapper around the corresponding [C API](/api/c) call — no data conversion happens at the boundary, so you pass arrays in the same zero-based column-major layout that the C API expects.
+
+```fortran
+use, intrinsic :: iso_c_binding
+use highs_fortran_api
+```
+
+## Example: solving an LP
+
+The example below solves the following LP using the simple one-shot `Highs_lpCall` entry point:
+
+```
+Min    2x₀ + 3x₁
+s.t.         x₁ ≤ 6
+       10 ≤ x₀ + 2x₁ ≤ 14
+        8 ≤ 2x₀ + x₁
+       0 ≤ x₀ ≤ 3;  1 ≤ x₁
+```
+
+```fortran
+program fortrantest
+  use, intrinsic :: iso_c_binding
+  use highs_fortran_api
+  implicit none
+
+  integer ( c_int ), parameter :: numcol = 2
+  integer ( c_int ), parameter :: numrow = 3
+  integer ( c_int ), parameter :: numnz  = 5
+  integer ( c_int ), parameter :: aformat_colwise = 1
+  integer ( c_int ), parameter :: sense  = 1     ! minimize
+  real ( c_double ), parameter :: offset = 0
+
+  real ( c_double ) colcost(numcol), collower(numcol), colupper(numcol)
+  real ( c_double ) rowlower(numrow), rowupper(numrow)
+  integer ( c_int ) astart(numcol), aindex(numnz)
+  real ( c_double ) avalue(numnz)
+
+  real ( c_double ) colvalue(numcol), coldual(numcol)
+  real ( c_double ) rowvalue(numrow), rowdual(numrow)
+  integer ( c_int ) colbasisstatus(numcol), rowbasisstatus(numrow)
+  integer modelstatus, runstatus
+  integer ( c_int ), parameter :: modelstatus_optimal = 7
+  real, parameter :: inf = 1e30
+
+  ! Objective and bounds
+  colcost(1) = 2;  colcost(2) = 3
+  collower(1) = 0; collower(2) = 1
+  colupper(1) = 3; colupper(2) = inf
+
+  rowlower(1) = -inf; rowlower(2) = 10.0; rowlower(3) = 8.0
+  rowupper(1) =  6.0; rowupper(2) = 14.0; rowupper(3) = inf
+
+  ! Column-wise sparse matrix (note: astart uses 0-based C offsets)
+  astart(1) = 0; astart(2) = 2
+  aindex(1) = 1; aindex(2) = 2
+  aindex(3) = 0; aindex(4) = 1; aindex(5) = 2
+  avalue(1) = 1; avalue(2) = 2
+  avalue(3) = 1; avalue(4) = 2; avalue(5) = 1
+
+  runstatus = Highs_lpCall(                          &
+       numcol, numrow, numnz,                        &
+       aformat_colwise, sense, offset,               &
+       colcost, collower, colupper,                  &
+       rowlower, rowupper,                           &
+       astart, aindex, avalue,                       &
+       colvalue, coldual, rowvalue, rowdual,          &
+       colbasisstatus, rowbasisstatus, modelstatus)
+
+  write(*, '(a, i1, a, i2)') 'Run status = ', runstatus, &
+       '; Model status = ', modelstatus
+
+  if (modelstatus .eq. modelstatus_optimal) then
+    write(*, '(a, f10.4)') 'x0 = ', colvalue(1)
+    write(*, '(a, f10.4)') 'x1 = ', colvalue(2)
+  end if
+
+end program fortrantest
+```
+
+<Note>
+  The Fortran interface is a direct bind to the C API, so **no data conversion occurs at the boundary**. Array indices in `astart` must use zero-based C offsets even though Fortran arrays themselves are one-indexed. See the comments in the example above and in `examples/call_highs_from_fortran.f90` for a detailed explanation.
+</Note>
+
+## Available subroutines
+
+The full module interface is in `highs/interfaces/highs_fortran_api.f90`. The table below summarises the available functions.
+
+| Function | Description |
+|---|---|
+| `Highs_lpCall` | Solve an LP in a single call |
+| `Highs_mipCall` | Solve a MIP in a single call |
+| `Highs_qpCall` | Solve a QP in a single call |
+| `Highs_create` | Create a HiGHS instance; returns `c_ptr` |
+| `Highs_destroy` | Free a HiGHS instance |
+| `Highs_run` | Solve the model loaded into an instance |
+| `Highs_readModel` | Read a model from file (LP, MPS, …) |
+| `Highs_writeModel` | Write the current model to file |
+| `Highs_writePresolvedModel` | Write the presolved model to file |
+| `Highs_passLp` | Pass an LP to an existing instance |
+| `Highs_passMip` | Pass a MIP to an existing instance |
+| `Highs_passModel` | Pass a full model (LP/QP/MIP) |
+| `Highs_passHessian` | Pass a Hessian to convert LP → QP |
+| `Highs_getSolution` | Retrieve primal and dual solution vectors |
+| `Highs_getBasis` | Retrieve column and row basis status |
+| `Highs_getModelStatus` | Get the terminal model status |
+| `Highs_getScaledModelStatus` | Get the scaled model status |
+| `Highs_getObjectiveValue` | Get the optimal objective value |
+| `Highs_getIterationCount` | Get the simplex iteration count |
+| `Highs_addRow` / `Highs_addRows` | Add one or more rows to the model |
+| `Highs_addCol` / `Highs_addCols` | Add one or more columns to the model |
+| `Highs_changeObjectiveSense` | Switch between minimization and maximization |
+| `Highs_changeColIntegrality` | Change a column's integrality type |
+| `Highs_changeColCost` | Change a column's objective coefficient |
+| `Highs_changeColBounds` | Change a column's bounds |
+| `Highs_changeRowBounds` | Change a row's bounds |
+| `Highs_deleteColsByRange` / `BySet` / `ByMask` | Delete columns |
+| `Highs_deleteRowsByRange` / `BySet` / `ByMask` | Delete rows |
+| `Highs_getNumCol` / `getNumRow` / `getNumNz` | Query model dimensions |
+| `Highs_getModel` | Retrieve full model data |
+| `Highs_getObjectiveSense` | Query the current objective sense |
+| `Highs_setBoolOptionValue` | Set a boolean option |
+| `Highs_setIntOptionValue` | Set an integer option |
+| `Highs_setDoubleOptionValue` | Set a double option |
+| `Highs_setStringOptionValue` | Set a string option |
+| `Highs_getBoolOptionValue` | Get a boolean option |
+| `Highs_getIntOptionValue` | Get an integer option |
+| `Highs_getDoubleOptionValue` | Get a double option |
+| `Highs_getStringOptionValue` | Get a string option |
+| `Highs_getOptionType` | Query the type of a named option |
+| `Highs_resetOptions` | Reset all options to defaults |
+| `Highs_writeOptions` | Write all options to file |
+| `Highs_writeOptionsDeviations` | Write non-default options to file |
+| `Highs_getIntInfoValue` | Query an integer info value |
+| `Highs_getDoubleInfoValue` | Query a double info value |
+| `Highs_getInfoType` | Query the type of a named info item |
+| `Highs_writeSolution` | Write solution to file |
+| `Highs_writeSolutionPretty` | Write a formatted solution to file |

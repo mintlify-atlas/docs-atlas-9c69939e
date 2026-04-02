@@ -1,0 +1,108 @@
+---
+title: "Julia (HiGHS.jl)"
+description: "Use HiGHS from Julia via HiGHS.jl — a thin C API wrapper and a full MathOptInterface backend for use with JuMP."
+---
+
+<Note>
+  HiGHS.jl is maintained by the JuMP community and is not officially maintained or supported by the HiGHS developers. To report a bug or make a suggestion, [file an issue on GitHub](https://github.com/jump-dev/HiGHS.jl/issues).
+</Note>
+
+## Installation
+
+Install HiGHS.jl from Julia's General registry using the built-in package manager. This also downloads and installs the HiGHS binaries — you do not need to compile or install HiGHS separately.
+
+```julia
+import Pkg
+Pkg.add("HiGHS")
+```
+
+<Tip>
+  To use a custom HiGHS binary instead of the bundled one, follow the [custom solver binaries](https://jump.dev/JuMP.jl/stable/developers/custom_solver_binaries/) guide in the JuMP documentation.
+</Tip>
+
+## Use with JuMP
+
+Pass `HiGHS.Optimizer` to `JuMP.Model` to create a model backed by HiGHS. Set solver options with `set_optimizer_attribute`.
+
+```julia
+using JuMP
+import HiGHS
+
+model = Model(HiGHS.Optimizer)
+set_optimizer_attribute(model, "presolve", "on")
+set_optimizer_attribute(model, "time_limit", 60.0)
+
+@variable(model, x >= 0)
+@variable(model, 1 <= y, Int)
+@objective(model, Min, x + y)
+@constraint(model, x + 2y >= 5)
+@constraint(model, 3x + 2y >= 6)
+
+optimize!(model)
+println("x = ", value(x), ", y = ", value(y))
+```
+
+For a full range of tutorials and examples using JuMP with HiGHS, see the [JuMP documentation](https://jump.dev/JuMP.jl/stable/).
+
+## Use with the C API directly
+
+HiGHS.jl also exposes the complete HiGHS C API. Every `Highs_xxx` function from the C API is available under the same name. The example below builds and solves a mixed-integer program using the low-level API:
+
+```
+min   x + y
+s.t.  5 ≤ x + 2y ≤ 15
+      6 ≤ 3x + 2y
+      0 ≤ x ≤ 4
+      1 ≤ y,  y ∈ ℤ
+```
+
+```julia
+using HiGHS
+
+highs = Highs_create()
+Highs_setBoolOptionValue(highs, "log_to_console", false)
+
+# Add columns: x (col 0) and y (col 1)
+Highs_addCol(highs, 1.0, 0.0, 4.0, 0, C_NULL, C_NULL)   # x
+Highs_addCol(highs, 1.0, 1.0, Inf, 0, C_NULL, C_NULL)   # y
+
+# Make y an integer variable
+Highs_changeColIntegrality(highs, 1, kHighsVarTypeInteger)
+
+Highs_changeObjectiveSense(highs, kHighsObjSenseMinimize)
+
+# Add constraints
+Highs_addRow(highs, 5.0, 15.0, 2, Cint[0, 1], [1.0, 2.0])
+Highs_addRow(highs, 6.0, Inf,  2, Cint[0, 1], [3.0, 2.0])
+
+Highs_run(highs)
+
+col_value = zeros(Cdouble, 2)
+Highs_getSolution(highs, col_value, C_NULL, C_NULL, C_NULL)
+println("x = ", col_value[1], ", y = ", col_value[2])
+
+Highs_destroy(highs)
+```
+
+<Note>
+  When passing pointer arguments that would be `NULL` in C, use `C_NULL` in Julia. Output parameters (like `sense` in `Highs_getObjectiveSense`) are passed as `Ref{Cint}(0)` instead of `&sense`; dereference with `ref[]`.
+</Note>
+
+## Reporting issues
+
+If you use HiGHS from JuMP and encounter incorrect results or a crash:
+
+1. Write your model to an MPS file: `JuMP.write_to_file(model, "problem.mps")`
+2. Upload the file to [gist.github.com](https://gist.github.com)
+3. [Open an issue on HiGHS.jl](https://github.com/jump-dev/HiGHS.jl/issues) and include the gist link
+
+## Links
+
+<CardGroup cols={2}>
+  <Card title="HiGHS.jl on GitHub" icon="github" href="https://github.com/jump-dev/HiGHS.jl">
+    Source code, issue tracker, and release notes for the Julia package.
+  </Card>
+  <Card title="JuMP documentation" icon="book-open" href="https://jump.dev/JuMP.jl/stable/">
+    Tutorials, examples, and the full JuMP API reference.
+  </Card>
+</CardGroup>

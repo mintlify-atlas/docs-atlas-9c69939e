@@ -1,0 +1,339 @@
+---
+title: "Advanced features"
+description: "Multi-objective optimization, manual presolve/postsolve, IIS detection, simplex tableau operations, and ranging."
+---
+
+This page covers HiGHS features intended for users who need finer control over the solve process or want to use HiGHS as a component in a larger system.
+
+## Multi-objective optimization
+
+HiGHS can optimize with respect to multiple linear objectives simultaneously. Each objective is represented by a `HighsLinearObjective` instance with the following fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `weight` | `double` | Objective weight (blend mode) or sign (maximize if negative) |
+| `offset` | `double` | Constant offset added to the objective |
+| `coefficients` | `vector<double>` | Objective coefficients, one per variable |
+| `abs_tolerance` | `double` | Absolute tolerance for lexicographic bound constraint |
+| `rel_tolerance` | `double` | Relative tolerance for lexicographic bound constraint |
+| `priority` | `int` | Priority for lexicographic ordering (all must be distinct) |
+
+<Warning>
+  When at least one `HighsLinearObjective` is present, HiGHS **ignores** the `col_cost_` data in the incumbent `HighsLp`. All objectives must be expressed via `addLinearObjective`.
+</Warning>
+
+### Blending multiple objectives
+
+When `blend_multi_objectives` is `true` (the default), all stored linear objectives are combined into a single weighted objective:
+
+```
+minimize  sum_i ( weight_i * (offset_i + coefficients_i^T x) )
+```
+
+Objectives that should be maximized must be given a **negative** weight.
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+inf = highspy.kHighsInf
+
+# Build a model with two variables
+h.addVars(2, np.array([0.0, 0.0]), np.array([inf, inf]))
+h.addRow(0, 10, 2, np.array([0, 1]), np.array([1.0, 1.0]))
+
+# Define two objectives to blend
+obj1 = highspy.HighsLinearObjective()
+obj1.weight       = 1.0
+obj1.offset       = 0.0
+obj1.coefficients = np.array([1.0, 0.0])   # minimize x0
+
+obj2 = highspy.HighsLinearObjective()
+obj2.weight       = -1.0                    # negative => maximize x1
+obj2.offset       = 0.0
+obj2.coefficients = np.array([0.0, 1.0])
+
+h.addLinearObjective(obj1)
+h.addLinearObjective(obj2)
+
+# Blend is the default; explicitly set for clarity
+h.setOptionValue("blend_multi_objectives", True)
+h.run()
+
+print("Blended objective:", h.getInfo().objective_function_value)
+
+# Remove all linear objectives to return to single-objective mode
+h.clearLinearObjectives()
+```
+
+### Lexicographic optimization
+
+Set `blend_multi_objectives` to `false` to optimize lexicographically. HiGHS uses the `priority` field to determine order (highest priority first), then adds a bounding constraint after each sub-solve controlled by `abs_tolerance` and `rel_tolerance`.
+
+```python
+obj1 = highspy.HighsLinearObjective()
+obj1.weight        = 1.0
+obj1.priority      = 2           # solved first (higher priority)
+obj1.coefficients  = np.array([1.0, 0.0])
+obj1.abs_tolerance = 0.01
+obj1.rel_tolerance = 0.001
+
+obj2 = highspy.HighsLinearObjective()
+obj2.weight        = 1.0
+obj2.priority      = 1           # solved second
+obj2.coefficients  = np.array([0.0, 1.0])
+obj2.abs_tolerance = 0.0
+obj2.rel_tolerance = 0.0
+
+h.addLinearObjective(obj1)
+h.addLinearObjective(obj2)
+
+h.setOptionValue("blend_multi_objectives", False)
+h.run()
+```
+
+<Note>
+  All priority values must be **distinct**. Setting `abs_tolerance` or `rel_tolerance` to a negative value disables that bounding technique for the corresponding objective.
+</Note>
+
+## Presolve and postsolve
+
+Beyond the automatic presolve that runs before each `h.run()`, HiGHS exposes a manual presolve API. This lets you extract the presolved model and solve it with your own solver or a different configuration.
+
+<Steps>
+  <Step title="Call presolve()">
+    ```python
+    h.readModel("check/instances/25fv47.mps")
+    h.presolve()
+    ```
+    This performs presolve on the incumbent model. The incumbent model itself is unchanged; `run()` will still solve the original.
+  </Step>
+  <Step title="Extract the presolved model">
+    ```python
+    presolved_lp = h.getPresolvedLp()
+    ```
+    Returns a `HighsLp` reference. For models with a Hessian, use `h.getPresolvedModel()`.
+  </Step>
+  <Step title="Solve the presolved model elsewhere">
+    ```python
+    h1 = highspy.Highs()
+    h1.passModel(presolved_lp)
+
+    # Disable presolve (already presolved) and choose a solver
+    options = h1.getOptions()
+    options.presolve = "off"
+    options.solver   = "ipm"
+    h1.passOptions(options)
+
+    h1.run()
+    solution = h1.getSolution()
+    basis    = h1.getBasis()
+    ```
+  </Step>
+  <Step title="Postsolve to recover the original solution">
+    Pass the presolved solution (and optionally basis) back to the original instance:
+
+    ```python
+    # With solution and basis (recovers a basic solution)
+    h.postsolve(solution, basis)
+
+    # With solution only
+    h.postsolve(solution)
+
+    info         = h.getInfo()
+    model_status = h.getModelStatus()
+    print("Model status:", h.modelStatusToString(model_status))
+    print("Objective:   ", info.objective_function_value)
+    ```
+  </Step>
+</Steps>
+
+Additional presolve utilities:
+
+| Method | Description |
+|--------|-------------|
+| `h.getPresolveOrigColsIndex()` | Array mapping presolved column indices to original |
+| `h.getPresolveOrigRowsIndex()` | Array mapping presolved row indices to original |
+| `h.getPresolveLog()` | Detailed log of presolve reductions |
+| `h.writePresolvedModel("file.mps")` | Write presolved model to a file |
+
+## IIS detection
+
+An **Irreducible Infeasibility System (IIS)** is a minimal subset of constraints and variable bounds that, taken together, is infeasible. Removing any single element from an IIS restores feasibility.
+
+<Note>
+  IIS detection in HiGHS currently supports **LP models only**. MIP support is under development.
+</Note>
+
+### IIS strategy
+
+The `iis_strategy` option is a bitmask:
+
+| Value | Constant | Effect |
+|-------|----------|--------|
+| `0` | `kIisStrategyLight` | Light strategy — always applied; checks for incompatible variable/row bounds |
+| `2` | `kIisStrategyFromLp` | Full LP-based IIS (elasticity LP, reliable but moderate cost) |
+| `4` | `kIisStrategyIrreducible` | (When combined with `FromLp`) Attempt to reduce the IS to an irreducible IIS |
+| `8` | `kIisStrategyColPriority` | Prioritize minimizing column count over row count when reducing |
+| `16` | `kIisStrategyRelaxation` | Relaxation-based IIS |
+
+Setting `iis_strategy = 2` (`kIisStrategyFromLp`) reliably finds an infeasibility set at reasonable cost.
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+
+# Build an infeasible LP: x + y <= 0.5  AND  x + y >= 2.0
+lp = highspy.HighsLp()
+lp.num_col_   = 2
+lp.num_row_   = 2
+lp.col_cost_  = [1.0, 1.0]
+lp.col_lower_ = [0.0, 0.0]
+lp.col_upper_ = [1.0, 1.0]
+lp.row_lower_ = [-np.inf, -np.inf]
+lp.row_upper_ = [0.5, -2.0]          # row 1 is equivalent to x + y >= 2
+lp.a_matrix_.start_ = [0, 2, 4]
+lp.a_matrix_.index_ = [0, 1, 0, 1]
+lp.a_matrix_.value_ = [1.0, 1.0, -1.0, -1.0]
+
+h.passModel(lp)
+h.setOptionValue("output_flag", False)
+h.run()
+
+# Request LP-based IIS detection (reliable, moderate cost)
+h.setOptionValue("iis_strategy", highspy.IisStrategy.kIisStrategyFromLp)
+
+status, iis = h.getIis()
+
+print("IIS columns:")
+for i, col_idx in enumerate(iis.col_index_):
+    print(f"  col {col_idx}, bound status: {iis.col_bound_[i]}")
+
+print("IIS rows:")
+for i, row_idx in enumerate(iis.row_index_):
+    print(f"  row {row_idx}, bound status: {iis.row_bound_[i]}")
+
+# Per-entity IIS membership: -1 = not in conflict, 0 = maybe, 1 = in conflict
+for i in range(lp.num_col_):
+    print(f"  col {i} IIS status: {iis.col_status_[i]}")
+for i in range(lp.num_row_):
+    print(f"  row {i} IIS status: {iis.row_status_[i]}")
+```
+
+The `HighsIis` object returned by `getIis` contains:
+
+| Field | Description |
+|-------|-------------|
+| `col_index_` | Indices of columns in the IIS |
+| `row_index_` | Indices of rows in the IIS |
+| `col_bound_` | Which bound of each column is in conflict |
+| `row_bound_` | Which bound of each row is in conflict |
+| `col_status_` | IIS membership per column (−1/0/1) |
+| `row_status_` | IIS membership per row (−1/0/1) |
+
+## Simplex tableau operations
+
+When an LP has been solved with the simplex method, HiGHS exposes the factored basis matrix `B` for further computation. These methods are useful for implementations of column generation, cutting-plane methods, or sensitivity analysis.
+
+### Getting basic variables
+
+```python
+import numpy as np
+
+num_row = h.getNumRow()
+basic_vars = np.zeros(num_row, dtype=np.int32)
+h.getBasicVariables(basic_vars)
+
+# Non-negative values are column indices
+# Negative values encode row slacks: value = -(row_index + 1)
+for i, bv in enumerate(basic_vars):
+    if bv >= 0:
+        print(f"  Basis position {i}: column {bv}")
+    else:
+        print(f"  Basis position {i}: row slack {-bv - 1}")
+```
+
+### Tableau operations summary
+
+| Method | Computes |
+|--------|----------|
+| `getBasicVariables(basic_vars)` | Ordered list of basic variable indices |
+| `getBasisInverseRow(row, row_vector)` | Row `row` of `B⁻¹` |
+| `getBasisInverseCol(col, col_vector)` | Column `col` of `B⁻¹` |
+| `getBasisSolve(rhs, solution)` | Solves `Bx = b` |
+| `getBasisTransposeSolve(rhs, solution)` | Solves `Bᵀx = b` |
+| `getReducedRow(row, row_vector)` | Row `row` of `B⁻¹A` |
+| `getReducedColumn(col, col_vector)` | Column `col` of `B⁻¹A` |
+
+All methods optionally return the count and indices of nonzeros in the result, which is useful when the output is sparse.
+
+```python
+num_row = h.getNumRow()
+num_col = h.getNumCol()
+
+# Compute row 0 of B^{-1}
+row_vector = np.zeros(num_row)
+row_num_nz = np.zeros(1, dtype=np.int32)
+row_indices = np.zeros(num_row, dtype=np.int32)
+h.getBasisInverseRow(0, row_vector, row_num_nz, row_indices)
+
+print("Row 0 of B^-1 has", row_num_nz[0], "nonzeros")
+
+# Solve Bx = e_0 (unit vector)
+rhs = np.zeros(num_row)
+rhs[0] = 1.0
+sol = np.zeros(num_row)
+h.getBasisSolve(rhs, sol)
+
+# Compute reduced column 0 (the 0-th column of B^{-1}A)
+red_col = np.zeros(num_row)
+h.getReducedColumn(0, red_col)
+```
+
+<Tip>
+  Call `h.hasInvert()` before any tableau method to confirm that a factored basis is available. It returns `False` if the model has not been solved with simplex, or if the solve was interrupted.
+</Tip>
+
+## Ranging
+
+Ranging (also called sensitivity analysis or parametric analysis) quantifies how much a cost coefficient, variable bound, or right-hand-side value can change before the current basis becomes non-optimal or infeasible.
+
+HiGHS computes ranging data via `getRanging`:
+
+```python
+ranging = highspy.HighsRanging()
+h.getRanging(ranging)
+```
+
+The `HighsRanging` object contains separate ranging records for costs, column bounds, and row bounds. Each record includes:
+
+- The current value
+- How much it can decrease before the basis changes (`ranging_down`)
+- How much it can increase before the basis changes (`ranging_up`)
+- The objective value at the limit in each direction
+
+<Note>
+  Ranging is only valid immediately after an LP solve that produced a basic solution (simplex or IPM with crossover). It is not available for MIPs or after PDLP solves without crossover.
+</Note>
+
+```python
+h.readModel("model.lp")
+h.run()
+
+ranging = highspy.HighsRanging()
+status = h.getRanging(ranging)
+
+if status == highspy.HighsStatus.kOk:
+    # Cost ranging for each column
+    for i in range(h.getNumCol()):
+        cr = ranging.col_cost_ranging_[i]
+        print(f"x[{i}] cost ranging: [{cr.lower_}, {cr.upper_}]")
+
+    # RHS ranging for each row
+    for i in range(h.getNumRow()):
+        rr = ranging.row_bound_ranging_[i]
+        print(f"row[{i}] RHS ranging: [{rr.lower_}, {rr.upper_}]")
+```

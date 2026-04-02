@@ -1,0 +1,140 @@
+---
+title: "Configuration options"
+description: "Reference for all HiGHS options, organized by category, with types, defaults, and descriptions."
+---
+
+Options control every aspect of HiGHS behaviour. Each option has a name, a type (`boolean`, `integer`, `double`, or `string`), and a default value.
+
+## Setting options
+
+<Tabs>
+  <Tab title="Python API">
+    ```python
+    from highspy import Highs
+
+    h = Highs()
+
+    # Set an option
+    h.setOptionValue("time_limit", 60.0)
+    h.setOptionValue("solver", "simplex")
+
+    # Get an option value
+    [status, value] = h.getOptionValue("time_limit")
+
+    # Get an option type
+    [status, type] = h.getOptionType("threads")
+    ```
+  </Tab>
+  <Tab title="CLI">
+    ```bash
+    # Set options directly on the command line
+    bin/highs --solver simplex --time_limit 60 model.mps
+
+    # Load all options from a file
+    bin/highs --options_file my_options.txt model.mps
+    ```
+  </Tab>
+  <Tab title="Options file">
+    Options files list one `name = value` pair per line. Lines starting with `#` are treated as comments.
+
+    ```text
+    # Solver selection
+    solver = pdlp
+    parallel = on
+
+    # Tolerances
+    kkt_tolerance = 1e-4
+
+    # Limits
+    time_limit = 300
+    ```
+
+    Generate a sample options file documenting all options:
+
+    ```bash
+    bin/highs --options_file=""
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Solver selection
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `solver` | string | `"choose"` | LP/QP solver: `"choose"`, `"simplex"`, `"ipm"`, `"ipx"`, `"hipo"`, or `"pdlp"` |
+| `presolve` | string | `"choose"` | Presolve: `"off"`, `"choose"`, or `"on"` |
+| `run_crossover` | string | `"on"` | Run IPM crossover to obtain a basic solution: `"off"`, `"choose"`, or `"on"` |
+
+---
+
+## Tolerances
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `primal_feasibility_tolerance` | double | `1e-07` | Primal feasibility tolerance. Range: `[1e-10, inf]` |
+| `dual_feasibility_tolerance` | double | `1e-07` | Dual feasibility tolerance. Range: `[1e-10, inf]` |
+| `kkt_tolerance` | double | `1e-07` | If changed from its default value, this tolerance is used for all feasibility and optimality (KKT) measures. Range: `[1e-10, inf]` |
+| `mip_abs_gap` | double | `1e-06` | Absolute MIP gap tolerance `\|ub-lb\|` for declaring optimality. Range: `[0, inf]` |
+| `mip_rel_gap` | double | `0.0001` | Relative MIP gap tolerance `\|ub-lb\|/\|ub\|` for declaring optimality. Range: `[0, inf]` |
+
+<Tip>
+  Setting `kkt_tolerance` overrides both `primal_feasibility_tolerance` and `dual_feasibility_tolerance` with a single value. Use the individual tolerances for finer control.
+</Tip>
+
+---
+
+## Limits
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `time_limit` | double | `inf` | Wall-clock time limit in seconds. Range: `[0, inf]` |
+| `simplex_iteration_limit` | integer | `2147483647` | Iteration limit for the simplex solver (LP only, not MIP subproblems). Range: `{0, 2147483647}` |
+| `ipm_iteration_limit` | integer | `2147483647` | Iteration limit for the IPM solver. Range: `{0, 2147483647}` |
+| `mip_max_nodes` | integer | `2147483647` | Maximum number of MIP nodes to explore. Range: `{0, 2147483647}` |
+
+---
+
+## Parallelism
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `parallel` | string | `"choose"` | Enable parallel solving: `"off"`, `"choose"`, or `"on"` |
+| `threads` | integer | `0` | Number of threads (0 = automatic, defaults to half the available threads). Range: `{0, 2147483647}` |
+| `simplex_max_concurrency` | integer | `8` | Maximum concurrency level for the parallel dual simplex solver. Range: `{1, 8}` |
+| `hipo_parallel_type` | string | `"both"` | HiPO parallelism type: `"tree"` (tree-level only), `"node"` (node-level only), or `"both"` |
+
+---
+
+## Output
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `output_flag` | boolean | `true` | Enable or disable all solver output |
+| `log_to_console` | boolean | `true` | Enable or disable console logging |
+| `log_file` | string | `""` | Path to a log file; no log file written when empty |
+
+---
+
+## MIP options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `mip_max_leaves` | integer | `2147483647` | Maximum number of MIP leaf nodes. Range: `{0, 2147483647}` |
+| `mip_improving_solution_save` | boolean | `false` | Save each improving integer feasible solution found during the search |
+| `mip_max_improving_sols` | integer | `2147483647` | Stop the MIP solver after this many improving solutions are found. Range: `{1, 2147483647}` |
+| `mip_detect_symmetry` | boolean | `true` | Enable symmetry detection |
+| `mip_feasibility_tolerance` | double | `1e-06` | MIP integrality tolerance. Range: `[1e-10, inf]` |
+| `mip_heuristic_effort` | double | `0.05` | Fraction of effort spent on MIP heuristics. Range: `[0, 1]` |
+
+---
+
+## IPM / HiPO options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `hipo_system` | string | `"choose"` | Newton system formulation for HiPO: `"choose"`, `"augmented"`, or `"normaleq"` |
+| `hipo_ordering` | string | `"choose"` | Fill-reducing ordering for HiPO factorisation: `"choose"`, `"metis"`, `"amd"`, or `"rcm"` |
+| `hipo_block_size` | integer | `128` | Block size for dense linear algebra within HiPO. Range: `{0, 2147483647}` |
+| `ipm_optimality_tolerance` | double | `1e-08` | IPM optimality tolerance. Range: `[1e-12, inf]` |

@@ -1,0 +1,140 @@
+---
+title: "Solvers"
+description: "Overview of the LP, MIP, and QP solvers available in HiGHS, and how to select them."
+---
+
+HiGHS includes implementations of multiple solution techniques. For LP problems, HiGHS automatically selects the most appropriate solver, but you can override this by setting the `solver` option.
+
+## LP solvers
+
+<AccordionGroup>
+  <Accordion title="Simplex">
+    HiGHS has efficient implementations of both the primal and dual revised simplex methods. The dual simplex solver is used by default because it is faster and more robust for most problems. Its novel parallel features are described in:
+
+    > *Parallelizing the dual revised simplex method*, Q. Huangfu and J. A. J. Hall, Mathematical Programming Computation, 10 (1), 119–142, 2018. [DOI: 10.1007/s12532-017-0130-5](https://link.springer.com/article/10.1007/s12532-017-0130-5)
+
+    To force the simplex solver, set the `solver` option to `"simplex"`:
+
+    <CodeGroup>
+      ```python Python
+      h.setOptionValue("solver", "simplex")
+      ```
+      ```bash CLI
+      bin/highs --solver simplex model.mps
+      ```
+      ```bash Options file
+      solver = simplex
+      ```
+    </CodeGroup>
+
+    The `simplex_strategy` option controls which variant is used:
+
+    | Value | Behaviour |
+    |-------|-----------|
+    | `0`   | Choose automatically |
+    | `1`   | Dual simplex (serial) — **default** |
+    | `2`   | Dual simplex (SIP, parallel) |
+    | `3`   | Dual simplex (PAMI, parallel) |
+    | `4`   | Primal simplex |
+
+    ```python
+    # Use primal simplex
+    h.setOptionValue("simplex_strategy", 4)
+    ```
+  </Accordion>
+
+  <Accordion title="Interior point">
+    HiGHS provides two interior point (IPM) solvers.
+
+    **IPX** is based on the preconditioned conjugate gradient method, as described in:
+
+    > *Implementation of an interior point method with basis preconditioning*, Mathematical Programming Computation, 12, 603–635, 2020. [DOI: 10.1007/s12532-020-00181-8](https://link.springer.com/article/10.1007/s12532-020-00181-8)
+
+    IPX runs serially. To select it explicitly:
+
+    ```python
+    h.setOptionValue("solver", "ipx")
+    ```
+
+    ---
+
+    **HiPO** is based on a direct factorisation, as described in:
+
+    > *A factorisation-based regularised interior point method using the augmented system*, F. Zanetti and J. Gondzio, 2025. [arxiv:2508.04370](https://arxiv.org/abs/2508.04370)
+
+    HiPO runs in parallel. To select it explicitly:
+
+    ```python
+    h.setOptionValue("solver", "hipo")
+    ```
+
+    <Note>
+      HiPO requires BLAS and must be enabled at build time with `-DHIPO=ON`. It is only available in C++ builds (not Python, C#, or Fortran builds). See the [installation guide](/installation#build-with-hipo-support-interior-point--blas) for platform-specific BLAS setup.
+    </Note>
+
+    Setting `solver` to `"ipm"` selects HiPO when the build supports it, and falls back to IPX otherwise.
+
+    **HiPO Newton system** — use `hipo_system` to choose how Newton systems are solved:
+
+    | Value | Behaviour |
+    |-------|-----------|
+    | `"choose"` | Solver decides — **default** |
+    | `"augmented"` | Augmented system |
+    | `"normaleq"` | Normal equations |
+
+    **HiPO fill-reducing ordering** — use `hipo_ordering` to select the reordering heuristic used during factorisation:
+
+    | Value | Method |
+    |-------|--------|
+    | `"choose"` | Solver decides — **default** |
+    | `"metis"` | Nested dissection |
+    | `"amd"` | Approximate minimum degree |
+    | `"rcm"` | Reverse Cuthill-McKee |
+
+    ```python
+    h.setOptionValue("solver", "hipo")
+    h.setOptionValue("hipo_system", "augmented")
+    h.setOptionValue("hipo_ordering", "metis")
+    ```
+  </Accordion>
+
+  <Accordion title="PDLP (first-order method)">
+    HiGHS includes the [cuPDLP-C](https://github.com/COPT-Public/cuPDLP-C) primal-dual hybrid gradient method for LP. To select it:
+
+    <CodeGroup>
+      ```python Python
+      h.setOptionValue("solver", "pdlp")
+      ```
+      ```bash CLI
+      bin/highs --solver pdlp model.mps
+      ```
+      ```bash Options file
+      solver = pdlp
+      ```
+    </CodeGroup>
+
+    **When to use PDLP:**
+    - Very large-scale LPs where simplex and IPM run out of memory
+    - When a GPU is available (NVIDIA, Linux or Windows)
+
+    On a CPU, PDLP is unlikely to be competitive with HiGHS's simplex or interior point solvers.
+
+    <Tip>
+      GPU acceleration for PDLP requires a build compiled with CUDA support. On Linux and Windows, PDLP can run on an NVIDIA GPU.
+    </Tip>
+  </Accordion>
+</AccordionGroup>
+
+## MIP solver
+
+The HiGHS MIP solver uses established branch-and-cut techniques. It is largely single-threaded; a multi-threaded tree search is work in progress.
+
+The MIP solver is selected automatically when the model contains integer variables. You do not need to set the `solver` option to use it.
+
+## QP solver
+
+The HiGHS solver for convex QP problems uses an established primal active set method. It is selected automatically when the model has a positive semi-definite quadratic objective.
+
+<Note>
+  The new interior point solver HiPO will soon be able to solve convex QP problems.
+</Note>

@@ -1,0 +1,197 @@
+---
+title: "Python examples"
+description: "Runnable highspy examples covering LP, MIP, MPS file loading, and callbacks."
+---
+
+The examples below are self-contained and can be run directly with `python <filename>.py` after `pip install highspy`.
+
+<Note>
+  All source files are available in the HiGHS repository: [github.com/ERGO-Code/HiGHS/tree/master/examples](https://github.com/ERGO-Code/HiGHS/tree/master/examples)
+</Note>
+
+---
+
+## Simple LP
+
+Solve a two-variable LP using the high-level modelling interface. This is the minimal working example from [`examples/minimal.py`](https://github.com/ERGO-Code/HiGHS/blob/master/examples/minimal.py).
+
+$$\min \quad x_2 \qquad \text{s.t.} \quad x_2 - x_1 \geq 2, \quad x_1 + x_2 \geq 0, \quad x_1, x_2 \in \mathbb{R}$$
+
+The optimal solution is $x_1 = -1$, $x_2 = 1$ with objective value 1.
+
+```python minimal.py
+import highspy
+
+h = highspy.Highs()
+
+x1 = h.addVariable(lb=-h.inf)
+x2 = h.addVariable(lb=-h.inf)
+
+h.addConstrs(x2 - x1 >= 2,
+             x1 + x2 >= 0)
+
+h.minimize(x2)
+```
+
+---
+
+## Knapsack MIP
+
+Solve a 0-1 knapsack problem using binary variables, then demonstrate hot-starting with `setSolution`. From [`examples/knapsack.py`](https://github.com/ERGO-Code/HiGHS/blob/master/examples/knapsack.py).
+
+$$\max \quad 8x_1 + 5x_2 + 3x_3 + 11x_4 + 7x_5 \qquad \text{s.t.} \quad 4x_1 + 3x_2 + x_3 + 5x_4 + 4x_5 \leq 11, \quad x_i \in \{0,1\}$$
+
+The optimal solution is $x = (1, 0, 1, 1, 0)$ with objective value 22.
+
+```python knapsack.py
+import numpy as np
+import highspy
+
+def print_solution(h, x):
+    print(f"Solution: ({', '.join(map(str, abs(h.val(x))))})")
+
+h = highspy.Highs()
+h.silent()
+h.setOptionValue("presolve", "off")
+
+x = h.addBinaries(5)
+h.addConstr((x * [4, 3, 1, 5, 4]).sum() <= 11)
+h.maximize((x * [8, 5, 3, 11, 7]).sum())
+
+# solution is [1, 0, 1, 1, 0]
+print_solution(h, x)
+
+
+# Illustrate setSolution
+# First by passing back the optimal solution
+h.clearSolver()
+h.setSolution(h.getSolution())
+h.run()
+print_solution(h, x)
+
+# Now passing back the optimal values of two variables as a sparse solution
+h.clearSolver()
+index = np.array([0, 3])
+value = np.array([1, 1], dtype=np.float64)
+h.setSolution(2, index, value)
+h.run()
+print_solution(h, x)
+
+# Test passing back the optimal value of one variable, and a non-optimal
+# value of another, as a sparse solution in an untyped array
+h.clearSolver()
+h.setSolution(2, np.array([0, 4]), np.array([1, 1]))
+h.run()
+print_solution(h, x)
+```
+
+<Tip>
+  `h.silent()` is a convenience wrapper for `h.setOptionValue('output_flag', False)`. Use it to suppress the solve log when running in batch scripts.
+</Tip>
+
+---
+
+## Reading an MPS file and solving
+
+Load a model from disk and inspect the full solution. This pattern works for both `.mps` and `.lp` (CPLEX LP) files.
+
+```python read_and_solve.py
+import highspy
+
+h = highspy.Highs()
+
+filename = 'model.mps'
+status = h.readModel(filename)
+if status == highspy.HighsStatus.kError:
+    raise RuntimeError(f"Failed to read {filename}")
+
+h.run()
+
+# Retrieve model status and solution info
+solution    = h.getSolution()
+basis       = h.getBasis()
+info        = h.getInfo()
+model_status = h.getModelStatus()
+
+print('Model status        =', h.modelStatusToString(model_status))
+print('Optimal objective   =', info.objective_function_value)
+print('Iteration count     =', info.simplex_iteration_count)
+print('Primal sol. status  =', h.solutionStatusToString(info.primal_solution_status))
+print('Dual sol. status    =', h.solutionStatusToString(info.dual_solution_status))
+print('Basis validity      =', h.basisValidityToString(info.basis_validity))
+
+# Convert to lists for efficient iteration
+col_value  = list(solution.col_value)
+row_value  = list(solution.row_value)
+col_status = basis.col_status    # already a list
+row_status = basis.row_status
+
+num_var = h.getNumCol()
+num_row = h.getNumRow()
+
+print("\nVariables")
+for i in range(num_var):
+    print(f"  x[{i}] = {col_value[i]}  ({h.basisStatusToString(col_status[i])})")
+
+print("\nConstraints")
+for i in range(num_row):
+    print(f"  r[{i}] = {row_value[i]}  ({h.basisStatusToString(row_status[i])})")
+
+h.clear()
+```
+
+Replace `'model.mps'` with the path to your file. HiGHS also accepts `.lp` files in CPLEX LP format and gzip-compressed variants (`.mps.gz`).
+
+---
+
+## Using callbacks
+
+Intercept solver events with a Python callback. This example captures every log line that HiGHS would print to the console and redirects it to a Python list, and separately prints each improving MIP incumbent.
+
+```python callbacks_example.py
+import highspy
+import numpy as np
+
+log_lines = []
+
+def log_callback(callback_type, message, data_out, data_in, user_data):
+    """Capture HiGHS log messages into a Python list."""
+    user_data.append(message)
+
+def mip_solution_callback(callback_type, message, data_out, data_in, user_data):
+    """Print each improving MIP incumbent as it is found."""
+    print(f"[MIP incumbent] objective = {data_out.objective_function_value}")
+
+# --- Build a small MIP ---
+h = highspy.Highs()
+h.setOptionValue('output_flag', False)   # suppress default console output
+
+x = h.addBinaries(5)
+h.addConstr((x * [4, 3, 1, 5, 4]).sum() <= 11)
+h.changeObjectiveSense(highspy.ObjSense.kMaximize)
+
+# Register and activate callbacks
+h.setCallback(highspy.kCallbackLogging, log_callback, log_lines)
+h.startCallback(highspy.kCallbackLogging)
+
+h.setCallback(highspy.kCallbackMipImprovingSolution, mip_solution_callback, None)
+h.startCallback(highspy.kCallbackMipImprovingSolution)
+
+# Set objective and solve
+h.changeColsCost(
+    5,
+    np.array([0, 1, 2, 3, 4]),
+    np.array([8, 5, 3, 11, 7], dtype=np.double),
+)
+h.run()
+
+h.stopCallback(highspy.kCallbackLogging)
+h.stopCallback(highspy.kCallbackMipImprovingSolution)
+
+print(f"\nCaptured {len(log_lines)} log lines.")
+print("First log line:", log_lines[0].strip() if log_lines else "(none)")
+```
+
+<Note>
+  For a full list of callback types and the fields available in `data_out` for each, see the [callbacks](/callbacks) reference page.
+</Note>

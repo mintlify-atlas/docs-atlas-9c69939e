@@ -1,0 +1,77 @@
+---
+title: "Introduction"
+description: "HiGHS is a high-performance open-source solver for linear programming, mixed-integer programming, and quadratic programming problems."
+---
+
+## What is HiGHS?
+
+HiGHS is a high-performance serial and parallel solver for large-scale sparse linear optimization problems. It solves problems of the form:
+
+$$\min \quad \frac{1}{2}x^TQx + c^Tx \qquad \text{s.t.} \quad L \leq Ax \leq U; \quad l \leq x \leq u$$
+
+where $Q$ must be positive semi-definite. This covers three major problem classes:
+
+- **Linear programming (LP)** — when $Q$ is zero and all variables are continuous
+- **Mixed-integer programming (MIP)** — when $Q$ is zero and some variables must take integer values
+- **Convex quadratic programming (QP)** — when $Q$ is nonzero and positive semi-definite
+
+HiGHS is mainly written in C++ and has been developed and tested on Linux, macOS, and Windows. It has no third-party dependencies.
+
+## Key features
+
+- **Revised simplex** — primal and dual revised simplex solvers originally written by Qi Huangfu
+- **Interior point** — IPM solver for LP written by Lukas Schork; optional HiPO solver with BLAS acceleration
+- **PDLP first-order method** — for large-scale LPs, with optional CUDA/GPU acceleration via cuPDLP
+- **MIP solver** — branch-and-cut written by Leona Gottwald
+- **Active set QP solver** — written by Michael Feldmeier
+- **No external dependencies** — the core library builds with a C++11 compiler and CMake ≥ 3.15
+- **MIT license** — free for academic and commercial use
+
+## Performance
+
+The performance of HiGHS relative to commercial and open-source solvers is assessed via the [Mittlemann benchmarks](http://plato.asu.edu/bench.html):
+
+- [LP — find primal-dual feasible point](http://plato.asu.edu/ftp/lpfeas.html)
+- [LP — find optimal basic solution](http://plato.asu.edu/ftp/lpopt.html)
+- [MILP benchmarks](http://plato.asu.edu/ftp/milp.html)
+
+## Available interfaces
+
+HiGHS exposes a shared library that can be called from many languages. The Python package `highspy` is the most accessible starting point.
+
+| Language | How to get it |
+|----------|---------------|
+| Python   | `pip install highspy` |
+| C        | Included in the default CMake build (`highs_c_api.h`) |
+| C++      | Native library (`Highs.h`) |
+| C#       | NuGet package `Highs.Native` |
+| Fortran  | Included in the CMake build with `-DFORTRAN=ON` |
+| Julia    | `HiGHS.jl` package |
+| Rust     | `highs` crate on crates.io |
+
+## License
+
+HiGHS is freely available under the [MIT license](https://github.com/ERGO-Code/HiGHS/blob/master/LICENSE). Builds that include the HiPO interior-point solver link additional components (Metis, AMD) that are Apache 2.0 licensed; those binaries are distributed under the Apache 2.0 license.
+
+## Academic citation
+
+If you use HiGHS in academic work, please cite:
+
+> Q. Huangfu and J. A. J. Hall, "Parallelizing the dual revised simplex method," *Mathematical Programming Computation*, 10 (1), 119–142, 2018. DOI: [10.1007/s12532-017-0130-5](https://link.springer.com/article/10.1007/s12532-017-0130-5)
+
+## Get started
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    Get a working solve running in under 5 minutes using Python.
+  </Card>
+  <Card title="Python API" icon="python" href="/api/python/getting-started">
+    Full reference for the highspy Python interface.
+  </Card>
+  <Card title="Installation" icon="wrench" href="/installation">
+    Build from source, install precompiled binaries, or use a package manager.
+  </Card>
+  <Card title="User guide" icon="book" href="/guide/defining-models">
+    Learn how to define, solve, and extract results from optimization models.
+  </Card>
+</CardGroup>

@@ -1,0 +1,239 @@
+---
+title: "C API"
+description: "Use HiGHS from C via an opaque handle and integer status codes. No C++ headers required."
+keywords: ["HiGHS", "C API", "linear programming", "optimization", "highs_c_api"]
+---
+
+The HiGHS C API wraps the C++ `Highs` class behind a plain `void*` handle and
+integer constants, making it usable from C, Fortran, or any language with a
+C FFI.
+
+**Header:** `highs/interfaces/highs_c_api.h`
+([view on GitHub](https://github.com/ERGO-Code/HiGHS/blob/master/highs/interfaces/highs_c_api.h))
+
+**Link:** `-lhighs`  (same shared library as the C++ API)
+
+## Key differences from the C++ API
+
+| Aspect | C++ API | C API |
+|--------|---------|-------|
+| Instance | `Highs highs;` (stack object) | `void* highs = Highs_create();` (opaque pointer) |
+| Cleanup | Automatic (destructor) | `Highs_destroy(highs);` required |
+| Status returns | `HighsStatus` enum | `HighsInt` (`0` = Ok, `1` = Warning, `-1` = Error) |
+| Model status | `HighsModelStatus` enum | `HighsInt` (`kHighsModelStatus*` constants) |
+| Model input | `HighsModel` / `HighsLp` structs | Raw arrays + scalar counts |
+| Options | Typed overloads | Separate `Highs_setBoolOptionValue`, `Highs_setIntOptionValue`, `Highs_setDoubleOptionValue`, `Highs_setStringOptionValue` |
+| Solution | `HighsSolution` struct | `Highs_getSolution(highs, col_value, col_dual, row_value, row_dual)` |
+
+## Integer status constants
+
+```c
+/* Return status (kHighsStatus*) */
+kHighsStatusError   = -1
+kHighsStatusOk      =  0
+kHighsStatusWarning =  1
+
+/* Model status (kHighsModelStatus*) */
+kHighsModelStatusOptimal                = 7
+kHighsModelStatusInfeasible             = 8
+kHighsModelStatusUnbounded              = 10
+kHighsModelStatusObjectiveBound         = 11
+kHighsModelStatusTimeLimit              = 13
+kHighsModelStatusIterationLimit         = 14
+
+/* Objective sense */
+kHighsObjSenseMinimize =  1
+kHighsObjSenseMaximize = -1
+
+/* Matrix format */
+kHighsMatrixFormatColwise = 1
+kHighsMatrixFormatRowwise = 2
+
+/* Variable type */
+kHighsVarTypeContinuous = 0
+kHighsVarTypeInteger    = 1
+```
+
+## Full example
+
+The program below solves the same LP as the C++ example:
+
+```
+Min  x₀ + x₁ + 3
+s.t.           x₁ ≤ 7
+     5 ≤  x₀ + 2x₁ ≤ 15
+     6 ≤ 3x₀ + 2x₁
+     0 ≤ x₀ ≤ 4;  1 ≤ x₁
+```
+
+using the full incremental C API (`Highs_create` / `Highs_passLp` / `Highs_run`):
+
+```c
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "interfaces/highs_c_api.h"
+
+// gcc example.c -o example -I install_folder/include/ \
+//               -L install_folder/lib/ -lhighs
+
+int main(void) {
+  const HighsInt num_col = 2;
+  const HighsInt num_row = 3;
+  const HighsInt num_nz  = 5;
+
+  /* Objective */
+  const HighsInt sense  = kHighsObjSenseMinimize;
+  const double   offset = 3.0;
+
+  /* Column data */
+  const double col_cost[2]  = {1.0, 1.0};
+  const double col_lower[2] = {0.0, 1.0};
+  const double col_upper[2] = {4.0, 1.0e30};
+
+  /* Row bounds */
+  const double row_lower[3] = {-1.0e30, 5.0, 6.0};
+  const double row_upper[3] = {7.0, 15.0, 1.0e30};
+
+  /* Constraint matrix — column-wise CSC */
+  const HighsInt a_format   = kHighsMatrixFormatColwise;
+  const HighsInt a_start[2] = {0, 2};
+  const HighsInt a_index[5] = {1, 2, 0, 1, 2};
+  const double   a_value[5] = {1.0, 3.0, 1.0, 2.0, 2.0};
+
+  /* Solution buffers */
+  double*   col_value       = (double*)  malloc(sizeof(double)   * num_col);
+  double*   col_dual        = (double*)  malloc(sizeof(double)   * num_col);
+  double*   row_value       = (double*)  malloc(sizeof(double)   * num_row);
+  double*   row_dual        = (double*)  malloc(sizeof(double)   * num_row);
+  HighsInt* col_basis_status = (HighsInt*)malloc(sizeof(HighsInt) * num_col);
+  HighsInt* row_basis_status = (HighsInt*)malloc(sizeof(HighsInt) * num_row);
+
+  /* --- Create instance --- */
+  void* highs = Highs_create();
+
+  /* Pass the LP */
+  HighsInt run_status = Highs_passLp(
+      highs, num_col, num_row, num_nz, a_format, sense, offset,
+      col_cost, col_lower, col_upper, row_lower, row_upper,
+      a_start, a_index, a_value);
+  assert(run_status == kHighsStatusOk);
+
+  /* Solve */
+  run_status = Highs_run(highs);
+  assert(run_status == kHighsStatusOk);
+
+  HighsInt model_status = Highs_getModelStatus(highs);
+  assert(model_status == kHighsModelStatusOptimal);
+
+  /* Retrieve solution */
+  Highs_getSolution(highs, col_value, col_dual, row_value, row_dual);
+  Highs_getBasis(highs, col_basis_status, row_basis_status);
+
+  double obj;
+  Highs_getDoubleInfoValue(highs, "objective_function_value", &obj);
+  printf("Objective = %g\n", obj);
+
+  for (HighsInt i = 0; i < num_col; i++)
+    printf("Col%d = %lf; dual = %lf; basis = %d\n",
+           (int)i, col_value[i], col_dual[i], (int)col_basis_status[i]);
+
+  /* --- Destroy instance --- */
+  Highs_destroy(highs);
+
+  free(col_value); free(col_dual);
+  free(row_value); free(row_dual);
+  free(col_basis_status); free(row_basis_status);
+  return 0;
+}
+```
+
+<Note>
+  `Highs_create` allocates memory that must be released with `Highs_destroy`.
+  Calling any API function after `Highs_destroy` is undefined behaviour.
+</Note>
+
+## One-shot call (no handle needed)
+
+For simple problems that don't require incremental modification, pass all data
+in a single call and receive the solution directly:
+
+```c
+/* Solve an LP in one call — no Highs_create / Highs_destroy required */
+HighsInt run_status = Highs_lpCall(
+    num_col, num_row, num_nz, a_format, sense, offset,
+    col_cost, col_lower, col_upper, row_lower, row_upper,
+    a_start, a_index, a_value,
+    col_value, col_dual, row_value, row_dual,
+    col_basis_status, row_basis_status, &model_status);
+
+/* MIP variant (integrality array; no dual/basis output) */
+HighsInt integrality[2] = {kHighsVarTypeInteger, kHighsVarTypeInteger};
+run_status = Highs_mipCall(
+    num_col, num_row, num_nz, a_format, sense, offset,
+    col_cost, col_lower, col_upper, row_lower, row_upper,
+    a_start, a_index, a_value,
+    integrality, col_value, row_value, &model_status);
+```
+
+## Key C API functions
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `Highs_create` | `void* Highs_create(void)` | Allocate a new HiGHS instance |
+| `Highs_destroy` | `void Highs_destroy(void* highs)` | Free instance and all resources |
+| `Highs_run` | `HighsInt Highs_run(void* highs)` | Solve the incumbent model |
+| `Highs_passLp` | `HighsInt Highs_passLp(void*, HighsInt, HighsInt, HighsInt, HighsInt, HighsInt, double, const double*, …)` | Load an LP from raw arrays |
+| `Highs_passMip` | `HighsInt Highs_passMip(void*, …, const HighsInt* integrality)` | Load a MIP from raw arrays |
+| `Highs_addVar` | `HighsInt Highs_addVar(void*, double lower, double upper)` | Add a single variable |
+| `Highs_addRow` | `HighsInt Highs_addRow(void*, double lower, double upper, HighsInt num_nz, const HighsInt* index, const double* value)` | Add a single constraint |
+| `Highs_addCols` | `HighsInt Highs_addCols(void*, HighsInt num, const double* costs, …)` | Add multiple columns |
+| `Highs_addRows` | `HighsInt Highs_addRows(void*, HighsInt num, const double* lower, …)` | Add multiple rows |
+| `Highs_getModelStatus` | `HighsInt Highs_getModelStatus(const void* highs)` | Termination status integer |
+| `Highs_getSolution` | `HighsInt Highs_getSolution(const void*, double* col_value, double* col_dual, double* row_value, double* row_dual)` | Fill solution arrays |
+| `Highs_getBasis` | `HighsInt Highs_getBasis(const void*, HighsInt* col_status, HighsInt* row_status)` | Fill basis status arrays |
+| `Highs_getDoubleInfoValue` | `HighsInt Highs_getDoubleInfoValue(const void*, const char* info, double* value)` | Read a double-valued info item |
+| `Highs_getIntInfoValue` | `HighsInt Highs_getIntInfoValue(const void*, const char* info, HighsInt* value)` | Read an int-valued info item |
+| `Highs_setBoolOptionValue` | `HighsInt Highs_setBoolOptionValue(void*, const char* option, HighsInt value)` | Set a bool option (`0` / `1`) |
+| `Highs_setIntOptionValue` | `HighsInt Highs_setIntOptionValue(void*, const char* option, HighsInt value)` | Set an integer option |
+| `Highs_setDoubleOptionValue` | `HighsInt Highs_setDoubleOptionValue(void*, const char* option, double value)` | Set a double option |
+| `Highs_setStringOptionValue` | `HighsInt Highs_setStringOptionValue(void*, const char* option, const char* value)` | Set a string option |
+| `Highs_changeObjectiveSense` | `HighsInt Highs_changeObjectiveSense(void*, HighsInt sense)` | Flip minimize / maximize |
+| `Highs_changeColCost` | `HighsInt Highs_changeColCost(void*, HighsInt col, double cost)` | Change one column cost |
+| `Highs_changeColBoundsByRange` | `HighsInt Highs_changeColsBoundsByRange(void*, HighsInt from, HighsInt to, const double* lower, const double* upper)` | Change bounds on a range |
+| `Highs_changeRowBoundsByRange` | `HighsInt Highs_changeRowsBoundsByRange(void*, HighsInt from, HighsInt to, const double* lower, const double* upper)` | Change row bounds on a range |
+| `Highs_changeCoeffValue` | `HighsInt Highs_changeCoeffValue(void*, HighsInt row, HighsInt col, double value)` | Change one matrix entry |
+| `Highs_writeSolution` | `HighsInt Highs_writeSolution(const void*, const char* filename)` | Write solution to file |
+| `Highs_setCallback` | `HighsInt Highs_setCallback(void*, HighsCCallbackType cb, void* data)` | Register a C callback |
+| `Highs_startCallback` | `HighsInt Highs_startCallback(void*, HighsInt callback_type)` | Enable a callback type |
+| `Highs_stopCallback` | `HighsInt Highs_stopCallback(void*, HighsInt callback_type)` | Disable a callback type |
+
+<Tip>
+  Silence solver output during a solve with
+  `Highs_setBoolOptionValue(highs, "output_flag", 0)` and re-enable it
+  afterwards with value `1`.
+</Tip>
+
+## Compile and link
+
+```bash
+# GCC
+gcc my_program.c -o my_program \
+    -I /path/to/highs/include \
+    -L /path/to/highs/lib \
+    -lhighs
+
+# Clang
+clang my_program.c -o my_program \
+    -I /path/to/highs/include \
+    -L /path/to/highs/lib \
+    -lhighs
+```
+
+`HighsInt` is `int` by default and `long` in 64-bit-index builds. Use the
+`HIGHSINT_FORMAT` printf macro for portable format strings:
+
+```c
+printf("Model status = %" HIGHSINT_FORMAT "\n", model_status);
+```

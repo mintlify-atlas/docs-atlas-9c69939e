@@ -1,0 +1,175 @@
+---
+title: "C++ library overview"
+description: "How to link, include, and use the HiGHS C++ class to build and solve LP, MIP, and QP models."
+keywords: ["HiGHS", "C++", "linear programming", "optimization", "CMake"]
+---
+
+The HiGHS C++ API is provided through a single class, `Highs`, declared in
+[`highs/Highs.h`](https://github.com/ERGO-Code/HiGHS/blob/master/highs/Highs.h).
+One instance of this class manages one model at a time.
+
+## Linking HiGHS
+
+<CodeGroup>
+
+```cmake find_package (installed)
+cmake_minimum_required(VERSION 3.15)
+project(my_app)
+
+find_package(HiGHS REQUIRED)
+
+add_executable(my_app main.cpp)
+target_link_libraries(my_app HiGHS::HiGHS)
+```
+
+```cmake FetchContent (source)
+cmake_minimum_required(VERSION 3.15)
+project(my_app)
+
+include(FetchContent)
+FetchContent_Declare(
+  highs
+  GIT_REPOSITORY https://github.com/ERGO-Code/HiGHS.git
+  GIT_TAG        master
+)
+FetchContent_MakeAvailable(highs)
+
+add_executable(my_app main.cpp)
+target_link_libraries(my_app highs)
+```
+
+</CodeGroup>
+
+<Tip>
+  Build HiGHS from source with `cmake -S. -B build && cmake --build build
+  --parallel` before running `find_package`.
+</Tip>
+
+## Including the header
+
+```cpp
+#include "Highs.h"
+```
+
+HiGHS uses CMake to manage its include paths, so no extra `-I` flags are
+required when you link via a CMake target.
+
+## Key data types
+
+| Type | Purpose |
+|------|---------|
+| `Highs` | Main solver class — create one per model |
+| `HighsModel` | Container for a full model (`HighsLp` + `HighsHessian`) |
+| `HighsLp` | LP data: costs, bounds, constraint matrix, optional integrality |
+| `HighsHessian` | Quadratic objective term `Q` for QP models |
+| `HighsSolution` | Primal (`col_value`, `row_value`) and dual (`col_dual`, `row_dual`) vectors |
+| `HighsBasis` | Column and row basis status vectors |
+| `HighsInfo` | Post-solve info scalars (objective value, iteration count, etc.) |
+| `HighsStatus` | Return value enum: `kOk`, `kWarning`, `kError` |
+| `HighsModelStatus` | Termination status: `kOptimal`, `kInfeasible`, `kUnbounded`, … |
+| `ObjSense` | `kMinimize` or `kMaximize` |
+| `HighsVarType` | `kContinuous`, `kInteger`, `kSemiContinuous`, `kSemiInteger` |
+
+Use `1.0e30` (or `kHighsInf`) to represent positive infinity for unbounded
+column/row bounds.
+
+## Complete example
+
+The following program models and solves the LP:
+
+```
+Min  x₀ + x₁ + 3
+s.t.           x₁ ≤ 7
+     5 ≤  x₀ + 2x₁ ≤ 15
+     6 ≤ 3x₀ + 2x₁
+     0 ≤ x₀ ≤ 4;  1 ≤ x₁
+```
+
+then re-solves it as a MIP by marking both variables as integer.
+
+```cpp
+#include <cassert>
+#include "Highs.h"
+
+using std::cout;
+using std::endl;
+
+int main() {
+  // Build the HighsModel
+  HighsModel model;
+  model.lp_.num_col_ = 2;
+  model.lp_.num_row_ = 3;
+  model.lp_.sense_   = ObjSense::kMinimize;
+  model.lp_.offset_  = 3;
+  model.lp_.col_cost_  = {1.0, 1.0};
+  model.lp_.col_lower_ = {0.0, 1.0};
+  model.lp_.col_upper_ = {4.0, 1.0e30};
+  model.lp_.row_lower_ = {-1.0e30, 5.0, 6.0};
+  model.lp_.row_upper_ = {7.0, 15.0, 1.0e30};
+
+  // Constraint matrix in column-wise compressed sparse format
+  model.lp_.a_matrix_.format_ = MatrixFormat::kColwise;
+  model.lp_.a_matrix_.start_  = {0, 2, 5};
+  model.lp_.a_matrix_.index_  = {1, 2, 0, 1, 2};
+  model.lp_.a_matrix_.value_  = {1.0, 3.0, 1.0, 2.0, 2.0};
+
+  // Create solver instance and pass the model
+  Highs highs;
+  HighsStatus status = highs.passModel(model);
+  assert(status == HighsStatus::kOk);
+
+  // Solve
+  status = highs.run();
+  assert(status == HighsStatus::kOk);
+
+  const HighsModelStatus& model_status = highs.getModelStatus();
+  assert(model_status == HighsModelStatus::kOptimal);
+  cout << "Model status: " << highs.modelStatusToString(model_status) << endl;
+
+  // Solution information
+  const HighsInfo& info = highs.getInfo();
+  cout << "Simplex iteration count: " << info.simplex_iteration_count << endl;
+  cout << "Objective function value: " << info.objective_function_value << endl;
+  cout << "Primal solution status: "
+       << highs.solutionStatusToString(info.primal_solution_status) << endl;
+  cout << "Dual solution status: "
+       << highs.solutionStatusToString(info.dual_solution_status) << endl;
+
+  // Solution values and basis
+  const HighsLp&       lp       = highs.getLp();
+  const HighsSolution& solution = highs.getSolution();
+  const HighsBasis&    basis    = highs.getBasis();
+
+  for (int col = 0; col < lp.num_col_; col++) {
+    cout << "Column " << col
+         << "; value = " << solution.col_value[col]
+         << "; dual = "  << solution.col_dual[col]
+         << "; status: " << highs.basisStatusToString(basis.col_status[col])
+         << endl;
+  }
+
+  // Re-solve as MIP
+  model.lp_.integrality_.resize(lp.num_col_);
+  for (int col = 0; col < lp.num_col_; col++)
+    model.lp_.integrality_[col] = HighsVarType::kInteger;
+
+  highs.passModel(model);
+  highs.run();
+
+  cout << "MIP objective: " << highs.getObjectiveValue() << endl;
+
+  highs.resetGlobalScheduler(true);
+  return 0;
+}
+```
+
+<Note>
+  If any entry in `a_matrix_.value_` is smaller in magnitude than the option
+  `small_matrix_value`, it is silently dropped and `passModel` returns
+  `HighsStatus::kWarning` rather than `kOk`.
+</Note>
+
+## C++ header reference
+
+Full method documentation lives in the source header:
+[`highs/Highs.h` on GitHub](https://github.com/ERGO-Code/HiGHS/blob/master/highs/Highs.h)

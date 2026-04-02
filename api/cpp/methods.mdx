@@ -1,0 +1,323 @@
+---
+title: "C++ API methods"
+description: "Signatures and descriptions for every public method group of the HiGHS C++ Highs class."
+keywords: ["HiGHS", "C++", "API", "methods", "LP", "MIP", "QP"]
+---
+
+All methods are members of the `Highs` class declared in
+[`highs/Highs.h`](https://github.com/ERGO-Code/HiGHS/blob/master/highs/Highs.h).
+They return `HighsStatus` (`kOk`, `kWarning`, or `kError`) unless otherwise noted.
+
+<AccordionGroup>
+
+<Accordion title="Model loading">
+
+```cpp
+// Read a model from a file (MPS, LP, etc.)
+HighsStatus readModel(const std::string& filename);
+
+// Write the incumbent model to a file
+HighsStatus writeModel(const std::string& filename = "");
+
+// Pass a full HighsModel (LP + optional Hessian) by value
+HighsStatus passModel(HighsModel model);
+
+// Pass a HighsLp directly (no Hessian)
+HighsStatus passModel(HighsLp lp);
+
+// Pass an LP via raw arrays (with optional integrality for MIP)
+HighsStatus passModel(
+    const HighsInt num_col, const HighsInt num_row, const HighsInt num_nz,
+    const HighsInt a_format, const HighsInt sense, const double offset,
+    const double* col_cost, const double* col_lower, const double* col_upper,
+    const double* row_lower, const double* row_upper,
+    const HighsInt* a_start, const HighsInt* a_index, const double* a_value,
+    const HighsInt* integrality = nullptr);
+
+// Pass a QP via raw arrays (LP + Hessian, with optional integrality)
+HighsStatus passModel(
+    const HighsInt num_col, const HighsInt num_row, const HighsInt num_nz,
+    const HighsInt q_num_nz, const HighsInt a_format, const HighsInt q_format,
+    const HighsInt sense, const double offset,
+    const double* col_cost, const double* col_lower, const double* col_upper,
+    const double* row_lower, const double* row_upper,
+    const HighsInt* a_start, const HighsInt* a_index, const double* a_value,
+    const HighsInt* q_start, const HighsInt* q_index, const double* q_value,
+    const HighsInt* integrality = nullptr);
+
+// Pass a quadratic Hessian for the incumbent model
+HighsStatus passHessian(HighsHessian hessian);
+HighsStatus passHessian(const HighsInt dim, const HighsInt num_nz,
+                        const HighsInt format, const HighsInt* start,
+                        const HighsInt* index, const double* value);
+```
+
+| Method | Notes |
+|--------|-------|
+| `readModel` | Accepts MPS, LP (CPLEX), and HiGHS-native formats. Format is inferred from the file extension. |
+| `writeModel` | Writes to stdout when `filename` is empty. |
+| `passModel(HighsModel)` | Preferred for C++ callers — wraps LP and Hessian together. |
+| `passModel(HighsLp)` | Convenience overload when there is no quadratic term. |
+| `passModel(arrays…)` | Low-level overloads matching the C API layout. |
+
+</Accordion>
+
+<Accordion title="Building a model incrementally">
+
+```cpp
+// Add a single variable (no cost or constraint coefficients)
+HighsStatus addVar(const double lower = 0, const double upper = kHighsInf);
+
+// Add multiple variables (no costs or constraint coefficients)
+HighsStatus addVars(const HighsInt num_new_var,
+                    const double* lower, const double* upper);
+
+// Add a single column (variable with cost and optional constraint entries)
+HighsStatus addCol(const double cost, const double lower, const double upper,
+                   const HighsInt num_new_nz,
+                   const HighsInt* indices, const double* values);
+
+// Add multiple columns
+HighsStatus addCols(const HighsInt num_new_col,
+                    const double* cost, const double* lower, const double* upper,
+                    const HighsInt num_new_nz, const HighsInt* starts,
+                    const HighsInt* indices, const double* values);
+
+// Add a single row (constraint)
+HighsStatus addRow(const double lower, const double upper,
+                   const HighsInt num_new_nz,
+                   const HighsInt* indices, const double* values);
+
+// Add multiple rows
+HighsStatus addRows(const HighsInt num_new_row,
+                    const double* lower, const double* upper,
+                    const HighsInt num_new_nz, const HighsInt* starts,
+                    const HighsInt* indices, const double* values);
+```
+
+<Tip>
+  Use `addVar` / `addVars` when you want to defer setting costs and row
+  coefficients, then use `changeColCost` and `changeCoeff` later.
+</Tip>
+
+`starts` arrays for `addCols` and `addRows` must be provided in compressed
+sparse column / row format respectively. Pass `nullptr` for `starts`, `indices`,
+and `values` when `num_new_nz` is 0.
+
+</Accordion>
+
+<Accordion title="Solving">
+
+```cpp
+// Run the optimizer (algorithm selected automatically based on model type)
+HighsStatus run();
+
+// Presolve without solving
+HighsStatus presolve();
+
+// Set a bool-valued option
+HighsStatus setOptionValue(const std::string& option, const bool value);
+
+// Set an integer-valued option
+HighsStatus setOptionValue(const std::string& option, const HighsInt value);
+
+// Set a double-valued option
+HighsStatus setOptionValue(const std::string& option, const double value);
+
+// Set a string-valued option
+HighsStatus setOptionValue(const std::string& option, const std::string& value);
+
+// Retrieve a bool option
+HighsStatus getOptionValue(const std::string& option, bool& value) const;
+
+// Retrieve an integer option
+HighsStatus getOptionValue(const std::string& option, HighsInt& value) const;
+
+// Retrieve a double option
+HighsStatus getOptionValue(const std::string& option, double& value) const;
+
+// Retrieve a string option
+HighsStatus getOptionValue(const std::string& option, std::string& value) const;
+```
+
+Common options:
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `"solver"` | string | `"simplex"`, `"ipm"`, `"pdlp"`, or `"choose"` |
+| `"time_limit"` | double | Wall-clock time limit in seconds |
+| `"presolve"` | string | `"on"`, `"off"`, or `"choose"` |
+| `"output_flag"` | bool | Enable or disable logging output |
+| `"threads"` | int | Number of solver threads |
+| `"mip_abs_gap"` | double | Absolute MIP optimality gap tolerance |
+| `"primal_feasibility_tolerance"` | double | Primal feasibility tolerance |
+
+</Accordion>
+
+<Accordion title="Results">
+
+```cpp
+// Return the termination status of the most recent solve
+const HighsModelStatus& getModelStatus() const;
+
+// Retrieve a scalar info value (int variant)
+HighsStatus getInfoValue(const std::string& info, HighsInt& value) const;
+
+// Retrieve a scalar info value (double variant)
+HighsStatus getInfoValue(const std::string& info, double& value) const;
+
+// Return a const reference to all info values at once
+const HighsInfo& getInfo() const;
+
+// Return a const reference to the primal/dual solution
+const HighsSolution& getSolution() const;
+
+// Return a const reference to the column/row basis
+const HighsBasis& getBasis() const;
+
+// Write the solution to a file
+HighsStatus writeSolution(const std::string& filename,
+                          const HighsInt style = kSolutionStyleRaw);
+
+// Return the current objective function value directly
+double getObjectiveValue() const;
+```
+
+Key `HighsInfo` fields (accessible via `getInfo()` or `getInfoValue()`):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `objective_function_value` | `double` | Primal objective value |
+| `simplex_iteration_count` | `HighsInt` | Total simplex iterations |
+| `ipm_iteration_count` | `HighsInt` | Total IPM iterations |
+| `primal_solution_status` | `HighsInt` | `0` = none, `1` = infeasible, `2` = feasible |
+| `dual_solution_status` | `HighsInt` | Same codes as primal |
+| `basis_validity` | `HighsInt` | `0` = invalid, `1` = valid |
+| `mip_node_count` | `int64_t` | Branch-and-bound nodes explored |
+| `mip_gap` | `double` | Relative MIP optimality gap |
+
+```cpp
+// Example: print objective and iteration count
+Highs highs;
+// ... build and solve model ...
+const HighsInfo& info = highs.getInfo();
+std::cout << "Objective: " << info.objective_function_value << "\n";
+std::cout << "Iterations: " << info.simplex_iteration_count << "\n";
+
+// Access solution vectors
+const HighsSolution& sol = highs.getSolution();
+// sol.col_value[i]  — primal value of column i
+// sol.col_dual[i]   — dual (reduced cost) of column i
+// sol.row_value[i]  — activity of row i
+// sol.row_dual[i]   — dual multiplier of row i
+```
+
+</Accordion>
+
+<Accordion title="Model modification">
+
+```cpp
+// Flip the objective sense (kMinimize / kMaximize)
+HighsStatus changeObjectiveSense(const ObjSense sense);
+
+// Change the objective offset constant
+HighsStatus changeObjectiveOffset(const double offset);
+
+// Change the cost of a single column
+HighsStatus changeColCost(const HighsInt col, const double cost);
+
+// Change the cost of a range of columns [from_col, to_col]
+HighsStatus changeColsCost(const HighsInt from_col, const HighsInt to_col,
+                           const double* cost);
+
+// Change the bounds of a single column
+HighsStatus changeColBounds(const HighsInt col,
+                            const double lower, const double upper);
+
+// Change the bounds of a range of columns
+HighsStatus changeColsBounds(const HighsInt from_col, const HighsInt to_col,
+                             const double* lower, const double* upper);
+
+// Change the bounds of a single row
+HighsStatus changeRowBounds(const HighsInt row,
+                            const double lower, const double upper);
+
+// Change the bounds of a range of rows
+HighsStatus changeRowsBounds(const HighsInt from_row, const HighsInt to_row,
+                             const double* lower, const double* upper);
+
+// Change a single entry in the constraint matrix A[row][col]
+HighsStatus changeCoeff(const HighsInt row, const HighsInt col,
+                        const double value);
+
+// Change the integrality of a single column
+HighsStatus changeColIntegrality(const HighsInt col,
+                                 const HighsVarType integrality);
+```
+
+<Note>
+  All modification methods accept three selection styles for bulk operations:
+  an index range `[from, to]`, an explicit index set, or a mask array.
+  See `Highs.h` for the full overload set.
+</Note>
+
+```cpp
+// Example: flip to maximization and tighten a bound
+highs.changeObjectiveSense(ObjSense::kMaximize);
+highs.changeColBounds(0, 0.0, 3.0);  // tighten x_0 upper bound to 3
+highs.changeRowBounds(1, 5.0, 12.0); // tighten row 1 to [5, 12]
+highs.changeCoeff(2, 0, 4.0);        // set A[2][0] = 4
+highs.run();
+```
+
+</Accordion>
+
+<Accordion title="Callbacks">
+
+```cpp
+// Register a C++ callback function
+HighsStatus setCallback(HighsCallbackFunctionType user_callback,
+                        void* user_callback_data = nullptr);
+
+// Register a C-style callback (usable from C or when HighsCallbackFunctionType
+// is inconvenient)
+HighsStatus setCallback(HighsCCallbackType c_callback,
+                        void* user_callback_data = nullptr);
+
+// Enable a specific callback event type
+HighsStatus startCallback(const HighsCallbackType callback_type);
+HighsStatus startCallback(const int callback_type);
+
+// Disable a specific callback event type
+HighsStatus stopCallback(const HighsCallbackType callback_type);
+HighsStatus stopCallback(const int callback_type);
+```
+
+Available callback types (from `highs_c_api.h`):
+
+| Constant | Value | Triggered when |
+|----------|-------|----------------|
+| `kHighsCallbackLogging` | 0 | Log message is produced |
+| `kHighsCallbackSimplexInterrupt` | 1 | Each simplex iteration |
+| `kHighsCallbackIpmInterrupt` | 2 | Each IPM iteration |
+| `kHighsCallbackMipSolution` | 3 | Any MIP solution found |
+| `kHighsCallbackMipImprovingSolution` | 4 | Improving MIP solution found |
+| `kHighsCallbackMipInterrupt` | 6 | Each MIP node |
+
+```cpp
+// Example: print every MIP improving solution and optionally abort
+auto my_cb = [](const int cb_type, const std::string& msg,
+                const HighsCallbackDataOut* data_out,
+                HighsCallbackDataIn* data_in, void*) {
+  if (cb_type == kHighsCallbackMipImprovingSolution)
+    std::cout << "New MIP bound: " << data_out->objective_function_value << "\n";
+};
+
+highs.setCallback(my_cb, nullptr);
+highs.startCallback(kHighsCallbackMipImprovingSolution);
+highs.run();
+```
+
+</Accordion>
+
+</AccordionGroup>

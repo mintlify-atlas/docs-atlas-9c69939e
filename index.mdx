@@ -1,97 +1,101 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "HiGHS — High Performance Optimization"
+description: "Open-source solver for linear programming, mixed-integer programming, and quadratic programming. Fast, dependency-free, and available in Python, C, C++, C#, Fortran, Julia, and Rust."
 ---
 
-## Setting up
+HiGHS is a high-performance, open-source solver for large-scale sparse linear optimization problems. It solves LP, MIP, and QP problems with no third-party dependencies, and is freely available under the MIT license.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install HiGHS via pip, CMake, NuGet, or precompiled binaries
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Solve your first optimization problem in minutes
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Python API" icon="python" href="/api/python/getting-started">
+    Use `highspy` to build and solve models from Python
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="C & C++ API" icon="code" href="/api/cpp/overview">
+    Integrate HiGHS directly into your C or C++ application
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What HiGHS solves
 
-Everything you need to create world-class documentation.
+HiGHS handles three major classes of optimization problems:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="Linear Programming (LP)" icon="chart-line">
+    Minimize or maximize a linear objective subject to linear constraints. Uses simplex and interior point methods.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Mixed-Integer Programming (MIP)" icon="diagram-project">
+    LP problems where some variables must take integer values. Solved by branch-and-cut.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Quadratic Programming (QP)" icon="wave-sine">
+    Convex QP with positive semi-definite Hessian. Solved by an active set method.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## Solvers
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Simplex" icon="arrows-left-right" href="/solvers">
+    Primal and dual revised simplex, with parallel dual simplex support
+  </Card>
+  <Card title="Interior Point" icon="bullseye" href="/solvers">
+    IPX (serial) and HiPO (parallel, factorization-based) interior point methods
+  </Card>
+  <Card title="PDLP" icon="microchip" href="/solvers">
+    First-order primal-dual hybrid gradient method with optional GPU acceleration
+  </Card>
+  <Card title="MIP & QP" icon="sitemap" href="/solvers">
+    Branch-and-cut for MIP, active set for convex QP
+  </Card>
+</CardGroup>
+
+## Get started in Python
+
+```python
+import highspy
+
+h = highspy.Highs()
+
+# Add variables: x >= 0, y >= 0
+h.addVar(0, float('inf'))  # x
+h.addVar(0, float('inf'))  # y
+
+# Set objective: minimize -x - 2y
+h.changeColCost(0, -1)
+h.changeColCost(1, -2)
+
+# Add constraint: x + y <= 4
+h.addRow(-float('inf'), 4, [0, 1], [1, 1])
+
+h.run()
+
+sol = h.getSolution()
+print("x =", sol.col_value[0], "y =", sol.col_value[1])
+```
+
+## Language interfaces
+
+<CardGroup cols={2}>
+  <Card title="Python (highspy)" icon="python" href="/api/python/getting-started">
+    Install via `pip install highspy`
+  </Card>
+  <Card title="C API" icon="c" href="/api/c/overview">
+    Full C API in `highs_c_api.h`
+  </Card>
+  <Card title="C++ Library" icon="brackets-curly" href="/api/cpp/overview">
+    Native C++11 library with full struct/enum support
+  </Card>
+  <Card title="C# (NuGet)" icon="microsoft" href="/api/other/csharp">
+    `Highs.Native` package on NuGet
+  </Card>
+  <Card title="Fortran" icon="f" href="/api/other/fortran">
+    Fortran 90 API included in the repository
+  </Card>
+  <Card title="Other (Julia, Rust, R, MATLAB)" icon="globe" href="/api/other/community">
+    Community-maintained interfaces for many more languages
+  </Card>
+</CardGroup>

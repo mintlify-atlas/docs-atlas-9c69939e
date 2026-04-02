@@ -1,0 +1,209 @@
+---
+title: "Extracting results"
+description: "Read the model status, objective value, solution vectors, basis, and info scalars after a solve."
+---
+
+After calling `run()`, HiGHS populates several internal data structures. This page explains how to access each of them.
+
+## Model status
+
+`getModelStatus()` returns a `HighsModelStatus` enum value describing the outcome of the solve.
+
+```python
+model_status = h.getModelStatus()
+print("Model status:", h.modelStatusToString(model_status))
+```
+
+<AccordionGroup>
+  <Accordion title="HighsModelStatus enum values">
+    | Value | Meaning |
+    |-------|---------|
+    | `kNotset` | No solve has been performed yet |
+    | `kLoadError` | Error loading the model |
+    | `kModelEmpty` | The model has no variables or constraints |
+    | `kOptimal` | Optimal solution found |
+    | `kInfeasible` | The model is infeasible |
+    | `kUnboundedOrInfeasible` | Could not determine feasibility |
+    | `kUnbounded` | The model is unbounded |
+    | `kObjectiveBound` | Solve stopped because the objective bound was reached |
+    | `kObjectiveTarget` | Solve stopped because the objective target was reached |
+    | `kSolutionLimit` | Solve stopped at solution limit (MIP) |
+    | `kIterationLimit` | Solve stopped at iteration limit |
+    | `kTimeLimit` | Solve stopped at time limit |
+    | `kUnknown` | Status unknown (e.g. after a failed numerical solve) |
+    | `kInterrupt` | Solve interrupted by a user callback |
+  </Accordion>
+</AccordionGroup>
+
+Always check `model_status` before reading solution data. Solution vectors are only meaningful when the status is `kOptimal` (or `kObjectiveBound` / `kObjectiveTarget` for MIPs with a primal solution).
+
+## Info values
+
+`getInfo()` returns a `HighsInfo` object with scalar statistics about the most recent solve.
+
+```python
+info = h.getInfo()
+
+print("Objective value:     ", info.objective_function_value)
+print("Simplex iterations:  ", info.simplex_iteration_count)
+print("IPM iterations:      ", info.ipm_iteration_count)
+print("Primal solution status:", h.solutionStatusToString(info.primal_solution_status))
+print("Dual solution status:  ", h.solutionStatusToString(info.dual_solution_status))
+print("Basis validity:        ", h.basisValidityToString(info.basis_validity))
+```
+
+<AccordionGroup>
+  <Accordion title="Commonly used HighsInfo fields">
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `objective_function_value` | `double` | Primal objective value |
+    | `mip_dual_bound` | `double` | Dual (lower) bound for MIP |
+    | `mip_gap` | `double` | Relative MIP gap |
+    | `simplex_iteration_count` | `int` | Number of simplex iterations |
+    | `ipm_iteration_count` | `int` | Number of IPM iterations |
+    | `primal_solution_status` | `int` | Status of the primal solution (0=none, 1=infeasible, 2=feasible) |
+    | `dual_solution_status` | `int` | Status of the dual solution |
+    | `basis_validity` | `int` | Whether a valid basis is available |
+    | `num_primal_infeasibilities` | `int` | Number of primal infeasibilities (should be 0 at optimality) |
+    | `max_primal_infeasibility` | `double` | Maximum primal infeasibility |
+    | `num_dual_infeasibilities` | `int` | Number of dual infeasibilities |
+    | `max_dual_infeasibility` | `double` | Maximum dual infeasibility |
+  </Accordion>
+</AccordionGroup>
+
+You can also query individual info values by name:
+
+```python
+obj_val = 0.0
+h.getInfoValue("objective_function_value", obj_val)
+```
+
+## Solution values
+
+`getSolution()` returns a `HighsSolution` object containing primal and dual solution vectors.
+
+```python
+solution = h.getSolution()
+```
+
+| Field | Description |
+|-------|-------------|
+| `col_value` | Primal variable values (length `num_col`) |
+| `row_value` | Constraint activity values (length `num_row`) |
+| `col_dual` | Reduced costs for variables (length `num_col`) |
+| `row_dual` | Dual values (shadow prices) for constraints (length `num_row`) |
+
+### Performance tip: convert to list before indexing
+
+Accessing individual elements of `col_value` or `row_value` directly through the Python binding is slow. Convert to a Python list first:
+
+```python
+solution = h.getSolution()
+basis    = h.getBasis()
+
+# Convert vectors to lists for efficient element access
+col_value  = list(solution.col_value)
+row_value  = list(solution.row_value)
+col_dual   = list(solution.col_dual)
+row_dual   = list(solution.row_dual)
+
+# basis.col_status and basis.row_status are already Python lists
+col_status = basis.col_status
+row_status = basis.row_status
+
+num_col = h.getNumCol()
+num_row = h.getNumRow()
+
+print("Variables:")
+for i in range(num_col):
+    print(f"  x[{i}] = {col_value[i]}  (basis: {h.basisStatusToString(col_status[i])})")
+
+print("Constraints:")
+for i in range(num_row):
+    print(f"  row[{i}] activity = {row_value[i]},  dual = {row_dual[i]}")
+```
+
+<Warning>
+  Do not iterate over `solution.col_value[i]` directly in a loop. Each indexed access crosses the C++/Python boundary and is significantly slower than converting to a list once.
+</Warning>
+
+## Basis
+
+`getBasis()` returns the current `HighsBasis`, which records the basis status of each variable and constraint.
+
+```python
+basis = h.getBasis()
+
+# col_status and row_status are already Python lists
+for i, status in enumerate(basis.col_status):
+    print(f"x[{i}]: {h.basisStatusToString(status)}")
+```
+
+Basis status values: `kLower`, `kBasic`, `kUpper`, `kZero`, `kNonbasicFree`.
+
+## Writing the solution to file
+
+Use `writeSolution` to save the solution to a file. The `style` argument controls the output format.
+
+```python
+# Write to stdout in raw style (style=0 is default)
+h.writeSolution("", 0)
+
+# Write to a file in pretty style (style=1)
+h.writeSolution("solution.txt", 1)
+```
+
+| Style | Description |
+|-------|-------------|
+| `0` (raw) | Compact numerical output, suitable for parsing |
+| `1` (pretty) | Human-readable format with row/column names |
+
+## Complete example
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+inf = highspy.kHighsInf
+
+# Build and solve a small LP
+lp = highspy.HighsLp()
+lp.num_col_ = 2
+lp.num_row_  = 2
+lp.sense_    = highspy.ObjSense.kMaximize
+lp.col_cost_ = np.array([8.0, 10.0])
+lp.col_lower_ = np.array([0.0, 0.0])
+lp.col_upper_ = np.array([inf, inf])
+lp.row_lower_ = np.array([-inf, -inf])
+lp.row_upper_ = np.array([120.0, 210.0])
+lp.a_matrix_.start_ = np.array([0, 2, 4])
+lp.a_matrix_.index_ = np.array([0, 1, 0, 1])
+lp.a_matrix_.value_ = np.array([0.3, 0.7, 0.5, 0.5])
+h.passModel(lp)
+
+h.setOptionValue("log_to_console", False)
+h.run()
+
+model_status = h.getModelStatus()
+info         = h.getInfo()
+solution     = h.getSolution()
+basis        = h.getBasis()
+
+print("Model status:", h.modelStatusToString(model_status))
+print("Objective:   ", info.objective_function_value)
+print("Iterations:  ", info.simplex_iteration_count)
+
+col_value = list(solution.col_value)
+col_dual  = list(solution.col_dual)
+row_dual  = list(solution.row_dual)
+
+for i in range(h.getNumCol()):
+    print(f"  x[{i}] = {col_value[i]:.4f},  reduced cost = {col_dual[i]:.4f}")
+
+for i in range(h.getNumRow()):
+    print(f"  row[{i}] dual = {row_dual[i]:.4f}")
+
+# Save solution to file
+h.writeSolution("result.sol", 1)
+```

@@ -1,0 +1,238 @@
+---
+title: "Installation"
+description: "Install HiGHS via pip, build from source with CMake, or download a precompiled binary."
+---
+
+## Python
+
+The easiest way to use HiGHS is through the `highspy` Python package, available on PyPI. It bundles the HiGHS C++ library — no separate installation is required.
+
+<CodeGroup>
+
+```bash pip
+pip install highspy
+```
+
+</CodeGroup>
+
+`highspy` depends on `numpy`, which is installed automatically if not already present.
+
+<Tip>
+  Verify the installation by running `python -c "import highspy; h = highspy.Highs(); print(h)"` in your terminal.
+</Tip>
+
+## Build from source with CMake
+
+Building from source gives you the C++ library, the `highs` executable, and the C API. You need:
+
+- CMake ≥ 3.15
+- A C++11 compiler (GCC, Clang, MSVC, or Intel)
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/ERGO-Code/HiGHS.git
+    cd HiGHS
+    ```
+  </Step>
+  <Step title="Configure with CMake">
+    ```bash
+    cmake -S. -B build
+    ```
+
+    To install to a custom prefix, add `-DCMAKE_INSTALL_PREFIX=/path/to/install`.
+  </Step>
+  <Step title="Build">
+    ```bash
+    cmake --build build --parallel
+    ```
+
+    On Windows, build a release configuration explicitly:
+
+    ```bash
+    cmake --build build --config Release
+    ```
+  </Step>
+  <Step title="Test">
+    Run the bundled test suite from inside the build directory:
+
+    ```bash
+    ctest
+    ```
+
+    On Windows, specify the configuration:
+
+    ```bash
+    ctest -C Release
+    ```
+  </Step>
+  <Step title="Install">
+    ```bash
+    cmake --install build
+    ```
+
+    This places the `highs` executable in `bin/` and the library in `lib/`. Use `sudo` on Linux/macOS if installing to a system path.
+  </Step>
+</Steps>
+
+### Integrating HiGHS into your CMake project
+
+If HiGHS is already installed, use `find_package()`:
+
+```cmake CMakeLists.txt
+project(MyProject LANGUAGES CXX)
+
+set(HIGHS_DIR path_to_highs_install/lib/cmake/highs)
+find_package(HIGHS REQUIRED)
+
+add_executable(main main.cpp)
+target_link_libraries(main highs::highs)
+```
+
+Alternatively, use `FetchContent` to pull HiGHS at configure time:
+
+```cmake CMakeLists.txt
+include(FetchContent)
+
+FetchContent_Declare(
+  highs
+  GIT_REPOSITORY "https://github.com/ERGO-Code/HiGHS.git"
+  GIT_TAG        "latest"
+)
+
+FetchContent_MakeAvailable(highs)
+
+add_executable(main main.cpp)
+target_link_libraries(main highs::highs)
+```
+
+## Build with HiPO support (interior point + BLAS)
+
+HiPO is an optional high-performance interior-point solver that requires BLAS. Enabling it changes the license of the resulting binary to **Apache 2.0**, due to the inclusion of Metis and AMD ordering libraries.
+
+<Tabs>
+  <Tab title="macOS">
+    macOS ships with Apple Accelerate, so no BLAS installation is needed:
+
+    ```bash
+    cmake -S. -B build -DHIPO=ON
+    cmake --build build --parallel
+    ```
+  </Tab>
+  <Tab title="Linux">
+    **Option 1 — let CMake compile OpenBLAS automatically:**
+
+    ```bash
+    cmake -S. -B build -DHIPO=ON -DBUILD_OPENBLAS=ON
+    cmake --build build --parallel
+    ```
+
+    **Option 2 — use an OpenBLAS already installed on your system:**
+
+    ```bash
+    sudo apt update
+    sudo apt install libopenblas-dev
+    cmake -S. -B build -DHIPO=ON
+    cmake --build build --parallel
+    ```
+  </Tab>
+  <Tab title="Windows">
+    Install OpenBLAS via vcpkg (the `[threads]` feature is required):
+
+    ```bash
+    vcpkg install openblas[threads]
+    ```
+
+    Then configure CMake with the vcpkg toolchain file:
+
+    ```bash
+    cmake -S. -B build -DHIPO=ON -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+    cmake --build build --config Release --parallel
+    ```
+
+    To let CMake compile OpenBLAS instead:
+
+    ```bash
+    cmake -S. -B build -DHIPO=ON -DBUILD_OPENBLAS=ON
+    cmake --build build --config Release --parallel
+    ```
+  </Tab>
+</Tabs>
+
+To target a specific BLAS vendor, pass `-DBLA_VENDOR=OpenBLAS` (or `Apple`, etc.) at configure time, or specify the library path directly with `-DBLAS_LIBRARIES=/path/to/libopenblas.so`.
+
+## GPU support (CUDA / cuPDLP)
+
+HiGHS includes a first-order LP solver (cuPDLP) that can run on NVIDIA GPUs. Build with:
+
+```bash
+cmake -S. -B build -DCUPDLP_GPU=ON
+cmake --build build --parallel
+```
+
+CMake uses [FindCUDAToolkit](https://cmake.org/cmake/help/latest/module/FindCUDAToolkit.html) to locate an existing CUDA installation. If CUDA is not found automatically, set the `CUDA_HOME` environment variable and add `-DCUPDLP_FIND_CUDA=ON`:
+
+```bash
+export CUDA_HOME=/path/to/cuda
+cmake -S. -B build -DCUPDLP_GPU=ON -DCUPDLP_FIND_CUDA=ON
+cmake --build build --parallel
+```
+
+For Bazel-based projects:
+
+```bash
+bazel build //... --//:cupdlp_gpu
+```
+
+## Precompiled binaries
+
+Static binaries for Linux, macOS, and Windows are available on the [GitHub releases page](https://github.com/ERGO-Code/HiGHS/releases).
+
+- **`*-mit` packages** — HiGHS core only, MIT licensed
+- **`*-apache` packages** — HiGHS with HiPO, Apache 2.0 licensed
+- A shared library package for Windows x64 is also available
+
+Download and extract the archive for your OS and architecture. The executable is at `bin/highs`.
+
+<Note>
+  For questions or to request binaries for additional platforms, contact hello@highs.dev.
+</Note>
+
+## Other build systems
+
+### Meson
+
+```bash
+meson setup bbdir -Dwith_tests=True
+meson test -C bbdir
+```
+
+<Warning>
+  The Meson build files are community-maintained and not officially supported by the HiGHS development team.
+</Warning>
+
+### Nix
+
+Run HiGHS directly without installing anything (requires [Nix](https://nixos.org/download.html)):
+
+```bash
+nix run github:ERGO-Code/HiGHS
+```
+
+Build the Python package:
+
+```bash
+nix build .#highspy
+```
+
+<Warning>
+  The Nix flake is community-maintained and not officially supported by the HiGHS development team.
+</Warning>
+
+### Bazel
+
+From the repository root:
+
+```bash
+bazel build //...
+```

@@ -1,0 +1,255 @@
+---
+title: "Defining models"
+description: "Load a model from a file, build one incrementally using method calls, or pass a complete model in one shot."
+---
+
+HiGHS supports three ways to define a model. Once defined, the model is referred to as the **incumbent model**.
+
+<Steps>
+  <Step title="Read from file">
+    The simplest path: point HiGHS at an existing model file.
+  </Step>
+  <Step title="Build incrementally">
+    Add variables and constraints one at a time, or in bulk.
+  </Step>
+  <Step title="Pass a complete model">
+    Populate a `HighsLp` struct and hand it to HiGHS in a single call.
+  </Step>
+</Steps>
+
+## Reading a model from file
+
+Use `readModel` to load a model. HiGHS infers the format from the file extension.
+
+| Extension | Format |
+|-----------|--------|
+| `.mps` | MPS format |
+| `.lp` | CPLEX LP format |
+| `.mps.gz` / `.lp.gz` | Gzip-compressed variants |
+
+<Note>
+  `.zip` files are not yet supported. Use `.gz` compression instead.
+</Note>
+
+```python
+import highspy
+
+h = highspy.Highs()
+
+# Read an MPS file
+status = h.readModel("model.mps")
+print("Status:", status)
+
+# Read a compressed LP file
+status = h.readModel("model.lp.gz")
+print("Status:", status)
+```
+
+After reading, call `h.run()` to solve. HiGHS handles format detection automatically.
+
+## Building a model incrementally
+
+### High-level modelling interface
+
+The simplest way to build a model in Python is through the high-level `addVariable` / `addConstr` interface:
+
+```python
+import highspy
+
+h = highspy.Highs()
+
+# Add variables with bounds
+x0 = h.addVariable(lb=0, ub=4)
+x1 = h.addVariable(lb=1, ub=highspy.kHighsInf)
+
+# Add constraints using natural Python syntax
+h.addConstr(5 <= x0 + 2*x1)
+h.addConstr(x0 + 2*x1 <= 15)
+h.addConstr(3*x0 + 2*x1 >= 6)
+
+# Minimize an objective expression — also calls run()
+h.minimize(x0 + x1)
+```
+
+### Adding variables and rows one at a time
+
+For more control, use `addVar` and `addRow`:
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+inf = highspy.kHighsInf
+
+# Add two variables: x0 in [0, 4], x1 in [1, inf)
+h.addVar(0, 4)
+h.addVar(1, inf)
+
+# Set objective coefficients (default is 0)
+h.changeColCost(0, 1)
+h.changeColCost(1, 1)
+
+# Add constraint: x1 <= 7  (single nonzero)
+h.addRow(-inf, 7, 1, np.array([1]), np.array([1.0]))
+
+# Add constraint: 5 <= x0 + 2*x1 <= 15
+h.addRow(5, 15, 2, np.array([0, 1]), np.array([1.0, 2.0]))
+
+# Add constraint: 3*x0 + 2*x1 >= 6
+h.addRow(6, inf, 2, np.array([0, 1]), np.array([3.0, 2.0]))
+```
+
+The signature for `addRow` is:
+
+```python
+h.addRow(lower, upper, num_nz, indices, values)
+```
+
+Similarly, `addCol` adds a column along with its constraint matrix entries:
+
+```python
+h.addCol(cost, lower, upper, num_nz, indices, values)
+```
+
+### Adding multiple variables and rows in bulk
+
+Use `addVars` / `addRows` (or `addCols` / `addRows`) to add several variables and constraints at once. Bulk row addition requires the constraint matrix in **compressed sparse row (CSR)** format.
+
+#### CSR format explained
+
+In CSR format, the constraint matrix is stored as three arrays:
+
+- **`starts`** — for each row `i`, `starts[i]` is the index into `indices`/`values` where row `i` begins. The sentinel `starts[num_rows]` equals `num_nz`.
+- **`indices`** — column indices of nonzero entries, concatenated across all rows.
+- **`values`** — corresponding nonzero coefficients.
+
+For example, the matrix:
+
+```
+Row 0:  -x0 + x1  >= 2    →  coefficients [-1, 1] at columns [0, 1]
+Row 1:   x0 + x1  >= 0    →  coefficients [ 1, 1] at columns [0, 1]
+```
+
+is stored as:
+
+```python
+starts  = [0, 2]          # row 0 starts at index 0; row 1 starts at index 2
+indices = [0, 1, 0, 1]    # column indices for each nonzero
+values  = [-1, 1, 1, 1]   # corresponding coefficients
+```
+
+<Note>
+  `addRows` uses row-wise (CSR) storage. `addCols` uses column-wise (CSC) storage — the `starts`, `indices`, and `values` arrays describe which rows each column participates in.
+</Note>
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+inf = highspy.kHighsInf
+
+# Add 2 variables with no costs (set costs separately via changeColsCost)
+h.addVars(2, np.array([-inf, -inf]), np.array([inf, inf]))
+h.changeColsCost(2, np.array([0, 1]), np.array([0.0, 1.0]))
+
+# Add 2 rows using CSR format
+num_cons    = 2
+lower       = np.array([2.0, 0.0])
+upper       = np.array([inf, inf])
+num_new_nz  = 4
+starts      = np.array([0, 2])
+indices     = np.array([0, 1, 0, 1])
+values      = np.array([-1.0, 1.0, 1.0, 1.0])
+
+h.addRows(num_cons, lower, upper, num_new_nz, starts, indices, values)
+```
+
+For adding multiple columns at once with their constraint-matrix entries in CSC format:
+
+```python
+cost  = np.array([1.0, 1.0])
+lower = np.array([0.0, 1.0])
+upper = np.array([4.0, inf])
+
+# Add columns with empty constraint matrix entries (fill rows later)
+h.addCols(2, cost, lower, upper, 0, None, None, None)
+
+# Now add rows (CSR)
+row_lower = np.array([-inf, 5.0, 6.0])
+row_upper = np.array([7.0, 15.0, inf])
+starts    = np.array([0, 1, 3])
+indices   = np.array([1, 0, 1, 0, 1])
+values    = np.array([1.0, 1.0, 2.0, 3.0, 2.0])
+h.addRows(3, row_lower, row_upper, 5, starts, indices, values)
+```
+
+## Passing a complete model
+
+If you have all model data available upfront, use `passModel` with a `HighsLp` instance. This avoids repeated API calls and is particularly efficient for large models.
+
+### Using `HighsLp`
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+inf = highspy.kHighsInf
+
+lp = highspy.HighsLp()
+lp.num_col_ = 2
+lp.num_row_ = 3
+
+# Objective coefficients
+lp.col_cost_  = np.array([1.0, 1.0])
+
+# Variable bounds
+lp.col_lower_ = np.array([0.0, 1.0])
+lp.col_upper_ = np.array([4.0, inf])
+
+# Constraint bounds
+lp.row_lower_ = np.array([-inf, 5.0, 6.0])
+lp.row_upper_ = np.array([7.0, 15.0, inf])
+
+# Constraint matrix in column-wise (CSC) format
+# a_matrix_.start_ has num_col + 1 entries; the last is the total nonzero count
+lp.a_matrix_.start_ = np.array([0, 2, 5])
+lp.a_matrix_.index_ = np.array([1, 2, 0, 1, 2])   # row indices
+lp.a_matrix_.value_ = np.array([1.0, 3.0, 1.0, 2.0, 2.0])
+
+h.passModel(lp)
+```
+
+<Tip>
+  By default, `HighsLp` stores the constraint matrix column-wise (CSC). The `a_matrix_.start_` array has `num_col + 1` entries; the last entry is the total number of nonzeros.
+</Tip>
+
+### Objective sense
+
+The default sense is minimization. To maximize, set the `sense_` field before calling `passModel`:
+
+```python
+lp.sense_ = highspy.ObjSense.kMaximize
+```
+
+### Passing a complete model via arrays (C++/low-level Python)
+
+`passModel` also accepts raw arrays directly, useful when working with C++ or when you prefer a more explicit interface:
+
+```python
+h.passModel(
+    num_col, num_row, num_nz,
+    hessian_num_nz,         # 0 for LP
+    a_matrix_format,        # MatrixFormat.kColwise or .kRowwise
+    hessian_format,         # HessianFormat.kTriangular
+    sense,                  # ObjSense.kMinimize or .kMaximize
+    offset,                 # objective offset
+    col_cost, col_lower, col_upper,
+    row_lower, row_upper,
+    a_matrix_start, a_matrix_index, a_matrix_value,
+    hessian_start, hessian_index, hessian_value,
+    integrality,            # optional; omit for LP
+)
+```

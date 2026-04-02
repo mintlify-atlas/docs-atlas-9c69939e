@@ -1,80 +1,165 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Solve your first optimization model with HiGHS in under 5 minutes."
 ---
 
-## Get started in three steps
+This guide uses the Python interface (`highspy`) — the fastest path to a working solve. By the end you will have installed HiGHS, built and solved a small LP, and know how to load a model from a file and run HiGHS from the command line.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Install highspy">
+    Install the `highspy` package from PyPI:
 
-### Step 1: Set up your local environment
+    ```bash
+    pip install highspy
+    ```
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    `highspy` bundles the HiGHS C++ library. No separate C++ installation is needed.
 
-### Step 2: Deploy your changes
+    Verify the installation:
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash
+    python -c "import highspy; print(highspy.__version__)"
+    ```
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Build and solve a simple LP">
+    The following example solves a two-variable linear program using `highspy`'s high-level API:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    $$\min \quad x_2 \qquad \text{s.t.} \quad x_2 - x_1 \geq 2, \quad x_1 + x_2 \geq 0$$
 
-### Step 3: Go live
+    ```python minimal.py
+    import highspy
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    h = highspy.Highs()
+
+    # Add two variables with no lower bound
+    x1 = h.addVariable(lb=-h.inf)
+    x2 = h.addVariable(lb=-h.inf)
+
+    # Add constraints
+    h.addConstrs(
+        x2 - x1 >= 2,
+        x1 + x2 >= 0,
+    )
+
+    # Minimize x2
+    h.minimize(x2)
+    ```
+
+    Run it:
+
+    ```bash
+    python minimal.py
+    ```
+
+    HiGHS prints a solve log and terminates with `Optimal`. The optimal objective value is 1 (at $x_1 = -1$, $x_2 = 1$).
+  </Step>
+
+  <Step title="Read the solution">
+    To access the solution values programmatically, use `getInfoValue` or inspect the `Info` object:
+
+    ```python read_solution.py
+    import highspy
+
+    h = highspy.Highs()
+
+    x1 = h.addVariable(lb=-h.inf)
+    x2 = h.addVariable(lb=-h.inf)
+
+    h.addConstrs(
+        x2 - x1 >= 2,
+        x1 + x2 >= 0,
+    )
+
+    h.minimize(x2)
+
+    # Retrieve solution info
+    info = h.getInfo()
+    model_status = h.getModelStatus()
+
+    print("Model status:     ", h.modelStatusToString(model_status))
+    print("Optimal objective:", info.objective_function_value)
+    print("Iterations:       ", info.simplex_iteration_count)
+
+    # Retrieve variable values
+    solution = h.getSolution()
+    col_value = list(solution.col_value)   # convert to list for fast access
+
+    print("x1 =", col_value[0])
+    print("x2 =", col_value[1])
+    ```
+
+    <Tip>
+      Always convert `solution.col_value` to a Python list before iterating over it. Direct entry-by-entry access from the raw object is significantly slower.
+    </Tip>
+  </Step>
+</Steps>
+
+## Read a model from an MPS file
+
+HiGHS can read [MPS](https://en.wikipedia.org/wiki/MPS_(format)) and (CPLEX) LP files. To load and solve a model from disk:
+
+```python read_mps.py
+import highspy
+
+h = highspy.Highs()
+
+filename = "model.mps"
+h.readModel(filename)
+h.run()
+
+model_status = h.getModelStatus()
+print("Model", filename, "has status", h.modelStatusToString(model_status))
+
+solution = h.getSolution()
+col_value = list(solution.col_value)
+for i, v in enumerate(col_value):
+    print(f"  x[{i}] = {v}")
+```
+
+Replace `"model.mps"` with the path to your own file. HiGHS also accepts `.lp` files in CPLEX LP format.
+
+## Run HiGHS from the command line
+
+After [building from source](/installation#build-from-source-with-cmake) or downloading a [precompiled binary](/installation#precompiled-binaries), you can solve a model directly from the terminal:
+
+```bash
+bin/highs model.mps
+```
+
+Common options:
+
+```bash
+# Use the interior-point solver
+bin/highs --solver ipm model.mps
+
+# Set a time limit
+bin/highs --time_limit 60 model.mps
+
+# Write the solution to a file
+bin/highs --solution_file solution.sol model.mps
+
+# Print all available options
+bin/highs --help
+```
+
+<Note>
+  On Windows the executable is at `build\Release\bin\highs.exe`.
+</Note>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="User guide" icon="book" href="/guide/defining-models">
+    Learn how to define, modify, and solve models programmatically.
+  </Card>
+  <Card title="Python API reference" icon="python" href="/api/python/getting-started">
+    Full reference for all `highspy` methods and return types.
+  </Card>
+  <Card title="Solvers & options" icon="sliders" href="/options">
+    Configure the simplex, interior-point, and MIP solvers.
+  </Card>
+  <Card title="Installation" icon="wrench" href="/installation">
+    Build from source, enable GPU support, or use the C/C++ library.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

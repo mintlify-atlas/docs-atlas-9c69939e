@@ -1,0 +1,106 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "HiGHS",
+  "projectDescription": "High-performance open-source solver for linear programming, mixed-integer programming, and quadratic programming problems.",
+  "theme": "palm",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "User Guide",
+            "pages": [
+              "guide/defining-models",
+              "guide/solving-models",
+              "guide/extracting-results",
+              "guide/modifying-models",
+              "guide/advanced-features"
+            ]
+          },
+          {
+            "group": "Solvers & Configuration",
+            "pages": [
+              "solvers",
+              "options",
+              "parallel",
+              "callbacks"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Python (highspy)",
+            "pages": [
+              "api/python/getting-started",
+              "api/python/methods",
+              "api/python/examples"
+            ]
+          },
+          {
+            "group": "C & C++",
+            "pages": [
+              "api/cpp/overview",
+              "api/cpp/methods",
+              "api/c/overview"
+            ]
+          },
+          {
+            "group": "Other Interfaces",
+            "pages": [
+              "api/other/csharp",
+              "api/other/fortran",
+              "api/other/julia",
+              "api/other/community"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Primal and dual revised simplex solvers for LP",
+    "Interior point methods (IPX and HiPO) for LP",
+    "Branch-and-cut MIP solver",
+    "Active set QP solver",
+    "PDLP first-order method with GPU support via CUDA",
+    "Parallel simplex and factorization-based interior point solving",
+    "Python (highspy), C, C++, C#, Fortran, Julia, Rust interfaces",
+    "MPS and CPLEX LP file format support",
+    "Presolve and postsolve for LP and MIP",
+    "User callbacks for logging, interrupt, and MIP events",
+    "Multi-objective optimization (blending and lexicographic)",
+    "No third-party dependencies required"
+  ],
+  "publicApiSurface": [
+    "highspy.Highs() — Python class wrapping the HiGHS solver",
+    "Highs::readModel() — Read model from MPS or LP file",
+    "Highs::passModel() — Pass model data directly",
+    "Highs::addVar() / addCol() / addRow() — Build model incrementally",
+    "Highs::run() — Solve the incumbent model",
+    "Highs::getModelStatus() — Query solve status (HighsModelStatus)",
+    "Highs::getSolution() — Retrieve solution values",
+    "Highs::getBasis() — Retrieve basis information",
+    "Highs::setOptionValue() / getOptionValue() — Configure solver options",
+    "Highs::setCallback() / startCallback() / stopCallback() — User callbacks",
+    "Highs::getIis() — Irreducible infeasibility system detection",
+    "Highs::presolve() / postsolve() — Manual presolve/postsolve",
+    "Highs_setCallback() — C API callback registration",
+    "Highs_run() — C API solve entry point",
+    "bin/highs — Command-line executable"
+  ]
+}

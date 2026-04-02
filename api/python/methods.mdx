@@ -1,0 +1,528 @@
+---
+title: "Python API methods"
+description: "Complete reference for all highspy methods, grouped by category."
+---
+
+All methods are called on a `highspy.Highs()` instance. Most methods return a `HighsStatus` value (`kOk`, `kWarning`, or `kError`). Methods that are guaranteed to succeed (pure data accessors) return data directly.
+
+```python
+import highspy
+
+h = highspy.Highs()
+```
+
+---
+
+<AccordionGroup>
+
+  <Accordion title="Model I/O">
+
+    ### `readModel`
+
+    Read a model from an MPS or LP file.
+
+    <ParamField path="filename" type="string" required>
+      Path to the model file. Accepts `.mps`, `.lp`, and compressed variants.
+    </ParamField>
+
+    ```python
+    status = h.readModel('model.mps')
+    ```
+
+    ---
+
+    ### `writeModel`
+
+    Write the current model to a file.
+
+    <ParamField path="filename" type="string" required>
+      Output file path. Format is inferred from the extension (`.mps` or `.lp`).
+    </ParamField>
+
+    ```python
+    status = h.writeModel('output.mps')
+    ```
+
+    ---
+
+    ### `passModel`
+
+    Load a model from a `HighsLp` or `HighsMip` instance.
+
+    <ParamField path="model" type="HighsLp | HighsMip" required>
+      A populated `HighsLp` or `HighsMip` struct.
+    </ParamField>
+
+    ```python
+    import numpy as np
+    import highspy
+
+    inf = highspy.kHighsInf
+    lp = highspy.HighsLp()
+    lp.num_col_ = 2
+    lp.num_row_ = 3
+    lp.col_cost_ = np.array([1, 1], dtype=np.double)
+    lp.col_lower_ = np.array([0, 1], dtype=np.double)
+    lp.col_upper_ = np.array([4, inf], dtype=np.double)
+    lp.row_lower_ = np.array([-inf, 5, 6], dtype=np.double)
+    lp.row_upper_ = np.array([7, 15, inf], dtype=np.double)
+    lp.a_matrix_.start_ = np.array([0, 2, 5])
+    lp.a_matrix_.index_ = np.array([1, 2, 0, 1, 2])
+    lp.a_matrix_.value_ = np.array([1, 3, 1, 2, 2], dtype=np.double)
+
+    h.passModel(lp)
+    ```
+
+    ---
+
+    ### `passLp`
+
+    Pass an LP directly using raw arrays.
+
+    <ParamField path="num_col" type="int" required>Number of columns (variables).</ParamField>
+    <ParamField path="num_row" type="int" required>Number of rows (constraints).</ParamField>
+    <ParamField path="num_nz" type="int" required>Number of nonzeros in the constraint matrix.</ParamField>
+    <ParamField path="a_format" type="ObjSense">Matrix format: `kColwise` or `kRowwise`.</ParamField>
+    <ParamField path="sense" type="ObjSense">Objective sense: `kMinimize` or `kMaximize`.</ParamField>
+    <ParamField path="offset" type="float">Constant objective offset.</ParamField>
+    <ParamField path="col_cost" type="ndarray" required>Objective coefficients, length `num_col`.</ParamField>
+    <ParamField path="col_lower" type="ndarray" required>Column lower bounds, length `num_col`.</ParamField>
+    <ParamField path="col_upper" type="ndarray" required>Column upper bounds, length `num_col`.</ParamField>
+    <ParamField path="row_lower" type="ndarray" required>Row lower bounds, length `num_row`.</ParamField>
+    <ParamField path="row_upper" type="ndarray" required>Row upper bounds, length `num_row`.</ParamField>
+    <ParamField path="a_start" type="ndarray" required>CSC/CSR start indices.</ParamField>
+    <ParamField path="a_index" type="ndarray" required>Nonzero column/row indices.</ParamField>
+    <ParamField path="a_value" type="ndarray" required>Nonzero values.</ParamField>
+
+    ---
+
+    ### `passMip`
+
+    Pass a MIP using the same signature as `passLp` with an additional `integrality` array.
+
+    <ParamField path="integrality" type="ndarray" required>
+      Per-variable integrality flag. `HighsVarType.kInteger` for integer variables, `HighsVarType.kContinuous` for continuous.
+    </ParamField>
+
+  </Accordion>
+
+  <Accordion title="Building models">
+
+    ### `addVar`
+
+    Add a single variable (column) to the model.
+
+    <ParamField path="lb" type="float" required>Lower bound. Use `highspy.kHighsInf` (negated) for unbounded below.</ParamField>
+    <ParamField path="ub" type="float" required>Upper bound. Use `highspy.kHighsInf` for unbounded above.</ParamField>
+
+    ```python
+    inf = highspy.kHighsInf
+    h.addVar(0, 4)       # 0 <= x <= 4
+    h.addVar(1, inf)     # x >= 1
+    ```
+
+    ---
+
+    ### `addVars`
+
+    Add multiple variables at once.
+
+    <ParamField path="num_vars" type="int" required>Number of variables to add.</ParamField>
+    <ParamField path="lower" type="ndarray" required>Lower bounds array, length `num_vars`.</ParamField>
+    <ParamField path="upper" type="ndarray" required>Upper bounds array, length `num_vars`.</ParamField>
+
+    ```python
+    import numpy as np
+    inf = highspy.kHighsInf
+    h.addVars(2, np.array([-inf, -inf]), np.array([inf, inf]))
+    ```
+
+    ---
+
+    ### `addCol`
+
+    Add a single column with its objective coefficient, bounds, and constraint matrix entries.
+
+    <ParamField path="cost" type="float" required>Objective coefficient.</ParamField>
+    <ParamField path="lb" type="float" required>Lower bound.</ParamField>
+    <ParamField path="ub" type="float" required>Upper bound.</ParamField>
+    <ParamField path="num_nz" type="int" required>Number of nonzeros in the column.</ParamField>
+    <ParamField path="index" type="int | ndarray" required>Row indices of the nonzeros.</ParamField>
+    <ParamField path="value" type="float | ndarray" required>Values of the nonzeros.</ParamField>
+
+    ---
+
+    ### `addCols`
+
+    Add multiple columns at once using arrays.
+
+    <ParamField path="num_cols" type="int" required>Number of columns to add.</ParamField>
+    <ParamField path="cost" type="ndarray" required>Objective coefficients.</ParamField>
+    <ParamField path="lower" type="ndarray" required>Lower bounds.</ParamField>
+    <ParamField path="upper" type="ndarray" required>Upper bounds.</ParamField>
+    <ParamField path="num_nz" type="int" required>Total number of nonzeros across all new columns.</ParamField>
+    <ParamField path="start" type="int | ndarray" required>CSC start indices.</ParamField>
+    <ParamField path="index" type="int | ndarray" required>Row indices of nonzeros.</ParamField>
+    <ParamField path="value" type="float | ndarray" required>Nonzero values.</ParamField>
+
+    ```python
+    import numpy as np
+    inf = highspy.kHighsInf
+    cost  = np.array([1, 1], dtype=np.double)
+    lower = np.array([0, 1], dtype=np.double)
+    upper = np.array([4, inf], dtype=np.double)
+    # Pass empty matrix entries — rows added separately via addRows
+    h.addCols(2, cost, lower, upper, 0, 0, 0, 0)
+    ```
+
+    ---
+
+    ### `addRow`
+
+    Add a single constraint row.
+
+    <ParamField path="lb" type="float" required>Row lower bound. Use `-highspy.kHighsInf` for no lower bound.</ParamField>
+    <ParamField path="ub" type="float" required>Row upper bound. Use `highspy.kHighsInf` for no upper bound.</ParamField>
+    <ParamField path="num_nz" type="int" required>Number of nonzeros in the row.</ParamField>
+    <ParamField path="index" type="int | ndarray" required>Column indices of the nonzeros.</ParamField>
+    <ParamField path="value" type="float | ndarray" required>Values of the nonzeros.</ParamField>
+
+    ```python
+    import numpy as np
+    inf = highspy.kHighsInf
+
+    # x1 <= 7  (single nonzero)
+    h.addRow(-inf, 7, 1, 1, 1)
+
+    # 5 <= x0 + 2*x1 <= 15  (two nonzeros)
+    h.addRow(5, 15, 2, np.array([0, 1]), np.array([1, 2]))
+    ```
+
+    ---
+
+    ### `addRows`
+
+    Add multiple rows at once.
+
+    <ParamField path="num_rows" type="int" required>Number of rows to add.</ParamField>
+    <ParamField path="lower" type="ndarray" required>Row lower bounds.</ParamField>
+    <ParamField path="upper" type="ndarray" required>Row upper bounds.</ParamField>
+    <ParamField path="num_nz" type="int" required>Total number of nonzeros across all new rows.</ParamField>
+    <ParamField path="start" type="ndarray" required>CSR start indices.</ParamField>
+    <ParamField path="index" type="ndarray" required>Column indices of nonzeros.</ParamField>
+    <ParamField path="value" type="ndarray" required>Nonzero values.</ParamField>
+
+    ```python
+    import numpy as np
+    inf = highspy.kHighsInf
+    lower = np.array([-inf, 5, 6], dtype=np.double)
+    upper = np.array([7, 15, inf], dtype=np.double)
+    start = np.array([0, 1, 3])
+    index = np.array([1, 0, 1, 0, 1])
+    value = np.array([1, 1, 2, 3, 2], dtype=np.double)
+    h.addRows(3, lower, upper, 5, start, index, value)
+    ```
+
+  </Accordion>
+
+  <Accordion title="Solving">
+
+    ### `run`
+
+    Solve the current model. Returns a `HighsStatus`.
+
+    ```python
+    status = h.run()
+    ```
+
+    ---
+
+    ### `setOptionValue`
+
+    Set a solver option by name.
+
+    <ParamField path="option" type="string" required>
+      Option name. See the [options reference](/options) for a full list.
+    </ParamField>
+    <ParamField path="value" type="string | int | float | bool" required>
+      Value to set. Type must match the option's expected type.
+    </ParamField>
+
+    ```python
+    h.setOptionValue('output_flag', False)        # suppress console output
+    h.setOptionValue('time_limit', 60.0)          # 60-second time limit
+    h.setOptionValue('presolve', 'off')           # disable presolve
+    h.setOptionValue('solver', 'simplex')         # force simplex
+    h.setOptionValue('mip_rel_gap', 1e-4)         # MIP relative gap tolerance
+    ```
+
+    ---
+
+    ### `getOptionValue`
+
+    Read the current value of an option.
+
+    <ParamField path="option" type="string" required>Option name.</ParamField>
+
+    ```python
+    status, value = h.getOptionValue('time_limit')
+    print(value)  # e.g. 1e30
+    ```
+
+    Returns a tuple `(HighsStatus, value)`.
+
+  </Accordion>
+
+  <Accordion title="Results">
+
+    ### `getModelStatus`
+
+    Return the terminal status of the most recent solve as a `HighsModelStatus` enum.
+
+    ```python
+    model_status = h.getModelStatus()
+    print(h.modelStatusToString(model_status))
+    # e.g. "Optimal", "Infeasible", "Unbounded"
+    ```
+
+    Common status values: `kOptimal`, `kInfeasible`, `kUnbounded`, `kObjectiveBound`, `kObjectiveTarget`, `kSolutionLimit`, `kTimeLimit`.
+
+    ---
+
+    ### `getInfoValue`
+
+    Read a scalar value from the solution info by name.
+
+    <ParamField path="info" type="string" required>Info key name.</ParamField>
+
+    ```python
+    status, obj = h.getInfoValue('objective_function_value')
+    status, iters = h.getInfoValue('simplex_iteration_count')
+    status, nodes = h.getInfoValue('mip_node_count')
+    ```
+
+    Returns `(HighsStatus, value)`.
+
+    ---
+
+    ### `getInfo`
+
+    Return an `Info` struct with all solution info fields populated.
+
+    ```python
+    info = h.getInfo()
+    print(info.objective_function_value)
+    print(info.simplex_iteration_count)
+    print(info.primal_solution_status)
+    ```
+
+    ---
+
+    ### `getSolution`
+
+    Return a `HighsSolution` struct containing primal and dual solution vectors.
+
+    ```python
+    solution = h.getSolution()
+    col_value = list(solution.col_value)   # primal variable values
+    row_value = list(solution.row_value)   # constraint activity values
+    col_dual  = list(solution.col_dual)    # reduced costs
+    row_dual  = list(solution.row_dual)    # dual values (shadow prices)
+    ```
+
+    <Tip>
+      Always convert `solution.col_value` to a Python `list` before iterating. Direct element-by-element access on the raw vector is significantly slower.
+    </Tip>
+
+    ---
+
+    ### `getBasis`
+
+    Return a `HighsBasis` struct with the column and row basis status.
+
+    ```python
+    basis = h.getBasis()
+    col_status = basis.col_status   # already a list
+    row_status = basis.row_status
+    ```
+
+    ---
+
+    ### `writeSolution`
+
+    Write the solution to a file.
+
+    <ParamField path="filename" type="string" required>Output file path.</ParamField>
+    <ParamField path="style" type="int" default="0">
+      Style flag. `0` for default pretty-print, `1` for raw/machine-readable.
+    </ParamField>
+
+    ```python
+    h.writeSolution('solution.sol', 0)
+    ```
+
+  </Accordion>
+
+  <Accordion title="Modification">
+
+    ### `changeColCost`
+
+    Change the objective coefficient of a single column.
+
+    <ParamField path="col" type="int" required>Column index (0-based).</ParamField>
+    <ParamField path="cost" type="float" required>New objective coefficient.</ParamField>
+
+    ```python
+    h.changeColCost(0, 5.0)
+    ```
+
+    ---
+
+    ### `changeColBounds`
+
+    Change the bounds of a single column.
+
+    <ParamField path="col" type="int" required>Column index.</ParamField>
+    <ParamField path="lb" type="float" required>New lower bound.</ParamField>
+    <ParamField path="ub" type="float" required>New upper bound.</ParamField>
+
+    ```python
+    h.changeColBounds(1, 0.0, 10.0)
+    ```
+
+    ---
+
+    ### `changeRowBounds`
+
+    Change the bounds of a single row.
+
+    <ParamField path="row" type="int" required>Row index.</ParamField>
+    <ParamField path="lb" type="float" required>New lower bound.</ParamField>
+    <ParamField path="ub" type="float" required>New upper bound.</ParamField>
+
+    ```python
+    h.changeRowBounds(0, 5.0, 20.0)
+    ```
+
+    ---
+
+    ### `changeObjectiveSense`
+
+    Switch the objective between minimization and maximization.
+
+    <ParamField path="sense" type="ObjSense" required>
+      `highspy.ObjSense.kMinimize` or `highspy.ObjSense.kMaximize`.
+    </ParamField>
+
+    ```python
+    h.changeObjectiveSense(highspy.ObjSense.kMaximize)
+    ```
+
+    ---
+
+    ### `changeCoeff`
+
+    Change a single entry in the constraint matrix.
+
+    <ParamField path="row" type="int" required>Row index.</ParamField>
+    <ParamField path="col" type="int" required>Column index.</ParamField>
+    <ParamField path="value" type="float" required>New coefficient value.</ParamField>
+
+    ```python
+    h.changeCoeff(0, 1, 3.5)
+    ```
+
+  </Accordion>
+
+  <Accordion title="Hot start">
+
+    ### `setSolution`
+
+    Provide a starting primal solution. HiGHS uses it as an MIP starting point or warm-start hint for LP.
+
+    Accepts a full solution struct or a sparse solution via index/value arrays.
+
+    ```python
+    import numpy as np
+
+    # Pass back a previously obtained solution
+    h.clearSolver()
+    h.setSolution(h.getSolution())
+    h.run()
+
+    # Pass a sparse partial solution (2 variables fixed)
+    h.clearSolver()
+    index = np.array([0, 3])
+    value = np.array([1.0, 1.0], dtype=np.float64)
+    h.setSolution(2, index, value)
+    h.run()
+    ```
+
+    ---
+
+    ### `setBasis`
+
+    Provide a starting basis for LP warm-starting.
+
+    <ParamField path="basis" type="HighsBasis" required>
+      A `HighsBasis` struct, typically obtained from a previous `getBasis()` call.
+    </ParamField>
+
+    ```python
+    basis = h.getBasis()
+    h.clearSolver()
+    h.setBasis(basis)
+    h.run()
+    ```
+
+  </Accordion>
+
+  <Accordion title="Callbacks">
+
+    ### `setCallback`
+
+    Register a Python callable to receive solver events.
+
+    <ParamField path="callback_type" type="HighsCallbackType" required>
+      Event type constant, e.g. `highspy.kCallbackLogging`, `highspy.kCallbackMipSolution`, `highspy.kCallbackMipImprovingSolution`.
+    </ParamField>
+    <ParamField path="callback" type="callable" required>
+      A Python function with signature `callback(callback_type, message, data_out, data_in, user_data)`.
+    </ParamField>
+    <ParamField path="user_data" type="any" default="None">
+      Arbitrary Python object passed through to the callback unchanged.
+    </ParamField>
+
+    ---
+
+    ### `startCallback`
+
+    Activate a previously registered callback type so HiGHS starts invoking it.
+
+    <ParamField path="callback_type" type="HighsCallbackType" required>Callback type to enable.</ParamField>
+
+    ---
+
+    ### `stopCallback`
+
+    Deactivate a callback type.
+
+    <ParamField path="callback_type" type="HighsCallbackType" required>Callback type to disable.</ParamField>
+
+    ```python
+    def my_log_callback(callback_type, message, data_out, data_in, user_data):
+        print(message, end='')
+
+    h.setCallback(highspy.kCallbackLogging, my_log_callback)
+    h.startCallback(highspy.kCallbackLogging)
+    h.run()
+    h.stopCallback(highspy.kCallbackLogging)
+    ```
+
+    <Note>
+      Callbacks are covered in detail on the [callbacks](/callbacks) page, including all available callback types and the fields available in `data_out` and `data_in` for each type.
+    </Note>
+
+  </Accordion>
+
+</AccordionGroup>

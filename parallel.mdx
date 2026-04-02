@@ -1,0 +1,110 @@
+---
+title: "Parallelism"
+description: "How to enable and configure parallel solving in HiGHS, including dual simplex, HiPO interior point, MIP, and GPU acceleration."
+---
+
+HiGHS has limited but targeted opportunities for parallel computation. On a CPU these are currently restricted to the dual simplex solver, the HiPO interior point solver, and specific phases of the MIP solver. GPU acceleration is available via the PDLP first-order method.
+
+## Thread count
+
+By default, when running in parallel, HiGHS uses half the available threads on the machine. Set the `threads` option to control this:
+
+<CodeGroup>
+  ```python Python
+  h.setOptionValue("threads", 8)
+  ```
+  ```bash Options file
+  threads = 8
+  ```
+</CodeGroup>
+
+Setting `threads` to `0` restores the automatic default (half of available threads).
+
+---
+
+## Parallel dual simplex
+
+The dual simplex solver runs serially by default. Enable its concurrent variant by setting `parallel` to `"on"`:
+
+<CodeGroup>
+  ```python Python
+  h.setOptionValue("parallel", "on")
+  ```
+  ```bash CLI
+  bin/highs --parallel on model.mps
+  ```
+  ```bash Options file
+  parallel = on
+  ```
+</CodeGroup>
+
+The level of concurrency is determined by `simplex_max_concurrency` (default `8`, maximum `8`). If this value is lower than the number of available threads, parallel performance may be less than expected.
+
+```python
+# Limit concurrent simplex threads to 4
+h.setOptionValue("parallel", "on")
+h.setOptionValue("simplex_max_concurrency", 4)
+```
+
+<Warning>
+  Unless an LP has significantly more variables than constraints, the parallel dual simplex solver is unlikely to be worth using. Speed-up is typically bounded by the number of memory channels in the architecture, and recent improvements to the serial solver have not been propagated to the parallel variant.
+</Warning>
+
+---
+
+## Parallel interior point (HiPO)
+
+HiPO uses multiple threads during the multifrontal factorisation:
+
+- **Tree level** — parallel processing along the elimination tree
+- **Node level** — parallel dense factorisation of frontal matrices
+
+When `parallel` is set to `"on"`, the `hipo_parallel_type` option controls which levels are parallelised:
+
+| Value | Behaviour |
+|-------|-----------|
+| `"tree"` | Tree-level parallelism only |
+| `"node"` | Node-level parallelism only |
+| `"both"` | Both levels — **default** |
+
+```python
+# Enable HiPO with both levels of parallelism
+h.setOptionValue("solver", "hipo")
+h.setOptionValue("parallel", "on")
+h.setOptionValue("hipo_parallel_type", "both")
+```
+
+When `parallel` is set to `"choose"`, HiPO selects the parallelism level automatically based on a heuristic, and the `hipo_parallel_type` option is ignored. When `parallel` is `"off"`, HiPO runs serially regardless of `hipo_parallel_type`.
+
+<Note>
+  HiPO is only available in builds compiled with BLAS support. Multi-threading within HiPO will be extended to other phases (the solve phase and matrix assembly) in future releases.
+</Note>
+
+---
+
+## MIP parallelism
+
+The MIP solver performs the following operations in parallel, regardless of the `parallel` option setting:
+
+- **Symmetry detection** on the model
+- **Clique table queries** in the conflict graph (when the table is large enough)
+- **Analytic centre** computation using the interior point solver
+
+These are always advantageous and cannot be disabled. A full parallel branch-and-bound tree search is work in progress (started February 2025).
+
+---
+
+## GPU acceleration
+
+HiGHS includes the [cuPDLP-C](https://github.com/COPT-Public/cuPDLP-C) PDLP solver, which can run on an NVIDIA GPU on Linux and Windows.
+
+<Warning>
+  GPU support requires a HiGHS build compiled with CUDA. A standard build does not include GPU support.
+</Warning>
+
+```python
+# Select the PDLP solver (runs on GPU if CUDA build)
+h.setOptionValue("solver", "pdlp")
+```
+
+On a CPU, PDLP is unlikely to be competitive with the simplex or interior point solvers. GPU use is most beneficial for very large-scale LPs where simplex and IPM are impractical.

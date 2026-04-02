@@ -1,0 +1,231 @@
+---
+title: "Callbacks"
+description: "How to register and use HiGHS callbacks to inspect solver state, log output, inject solutions, and interrupt solvers from user code."
+---
+
+The HiGHS callback mechanism lets you run custom code at specific points during a solve. A single generic callback function handles all callback scenarios; the scenario is communicated via a `callback_type` parameter.
+
+## Callback signature
+
+<Tabs>
+  <Tab title="C++">
+    ```cpp
+    void userCallback(
+        const int callback_type,
+        const char* message,
+        const HighsCallbackDataOut* data_out,
+        HighsCallbackDataIn* data_in,
+        void* user_callback_data);
+    ```
+  </Tab>
+  <Tab title="C">
+    The C signature is identical in structure, using the C struct types:
+
+    ```c
+    void userCallback(
+        const int callback_type,
+        const char* message,
+        const struct HighsCallbackDataOut* data_out,
+        struct HighsCallbackDataIn* data_in,
+        void* user_callback_data);
+    ```
+  </Tab>
+</Tabs>
+
+| Parameter | Description |
+|-----------|-------------|
+| `callback_type` | Integer identifying the callback scenario (cast of a `HighsCallbackType` enum member) |
+| `message` | A line of text associated with the callback |
+| `data_out` | Data supplied by HiGHS to the user (read-only) |
+| `data_in` | Data supplied by the user back to HiGHS (writable) |
+| `user_callback_data` | Pointer to arbitrary user data passed through to the callback |
+
+---
+
+## Registering a callback
+
+<Tabs>
+  <Tab title="C++">
+    ```cpp
+    HighsStatus setCallback(
+        void (*userCallback)(const int, const char*,
+                             const HighsCallbackDataOut*,
+                             HighsCallbackDataIn*, void*),
+        void* user_callback_data);
+    ```
+  </Tab>
+  <Tab title="C">
+    ```c
+    HighsInt Highs_setCallback(
+        void* highs,
+        void (*userCallback)(const int, const char*,
+                             const struct HighsCallbackDataOut*,
+                             struct HighsCallbackDataIn*, void*),
+        void* user_callback_data);
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Activating and deactivating callbacks
+
+After registering a callback function, activate individual callback types before calling `run()`:
+
+<Tabs>
+  <Tab title="C++">
+    ```cpp
+    // Activate
+    HighsStatus startCallback(const int callback_type);
+
+    // Deactivate
+    HighsStatus stopCallback(const int callback_type);
+    ```
+  </Tab>
+  <Tab title="C">
+    ```c
+    // Activate
+    HighsInt Highs_startCallback(void* highs, const int callback_type);
+
+    // Deactivate
+    HighsInt Highs_stopCallback(void* highs, const int callback_type);
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Callback types
+
+| C++ enum | C constant | Value | Description |
+|----------|------------|-------|-------------|
+| `kCallbackLogging` | `kHighsCallbackLogging` | `0` | Called for every log message. The log severity is in `data_out->log_type`; the message text is the `message` parameter. |
+| `kCallbackSimplexInterrupt` | `kHighsCallbackSimplexInterrupt` | `1` | Called once per simplex iteration. Iteration count is in `data_out->simplex_iteration_count`. |
+| `kCallbackIpmInterrupt` | `kHighsCallbackIpmInterrupt` | `2` | Called once per interior point iteration. Iteration count is in `data_out->ipm_iteration_count`. |
+| `kCallbackMipSolution` | `kHighsCallbackMipSolution` | `3` | Called whenever the MIP solver finds any integer feasible solution. |
+| `kCallbackMipImprovingSolution` | `kHighsCallbackMipImprovingSolution` | `4` | Called whenever the MIP solver finds a new best integer feasible solution. Objective and solution are in `data_out`. |
+| `kCallbackMipLogging` | `kHighsCallbackMipLogging` | `5` | Called each time MIP logging takes place. |
+| `kCallbackMipInterrupt` | `kHighsCallbackMipInterrupt` | `6` | Called when the MIP solver checks computation limits (time, nodes, leaves, improving solutions, target objective). |
+| `kCallbackMipGetCutPool` | `kHighsCallbackMipGetCutPool` | `7` | Called after cut generation at the root node. Supplies the cut pool as a compressed sparse column matrix with lower and upper bounds. |
+| `kCallbackMipDefineLazyConstraints` | `kHighsCallbackMipDefineLazyConstraints` | `8` | Called to allow the user to define lazy constraints. |
+| `kCallbackMipUserSolution` | `kHighsCallbackCallbackMipUserSolution` | `9` | Called after MIP setup, at five points during root-node exploration, and before each branch-and-bound dive. Used to inject externally generated primal solutions. |
+
+---
+
+## HighsCallbackDataOut fields
+
+The `HighsCallbackDataOut` struct supplies solver state to the callback. Not all fields are populated for every callback type.
+
+| Field | Type | Relevant callbacks | Description |
+|-------|------|--------------------|-------------|
+| `log_type` | integer | Logging | Cast of `HighsLogType` indicating message severity |
+| `running_time` | double | Interrupt callbacks | Elapsed execution time of HiGHS |
+| `simplex_iteration_count` | integer | Simplex interrupt, MIP interrupt | Number of simplex iterations performed |
+| `ipm_iteration_count` | integer | IPM interrupt | Number of interior point iterations performed |
+| `pdlp_iteration_count` | integer | PDLP (future) | Number of PDLP iterations performed |
+| `objective_function_value` | double | MIP callbacks | Objective value of the best integer feasible solution found |
+| `mip_node_count` | integer | MIP callbacks | Number of MIP nodes explored so far |
+| `mip_primal_bound` | double | MIP callbacks | Current primal bound |
+| `mip_dual_bound` | double | MIP callbacks | Current dual bound |
+| `mip_gap` | double | MIP callbacks | Relative gap between primal and dual bounds |
+| `mip_solution` | pointer | MIP improving/solution | Pointer to the current best integer feasible solution vector |
+| `cutpool_num_col` | integer | Cut pool | Number of columns in the cut pool matrix |
+| `cutpool_num_cut` | integer | Cut pool | Number of cuts in the cut pool |
+| `cutpool_num_nz` | integer | Cut pool | Number of nonzeros in the cut pool matrix |
+| `cutpool_start` | pointer | Cut pool | Column start indices (CSC format) |
+| `cutpool_index` | pointer | Cut pool | Row indices of nonzeros |
+| `cutpool_value` | pointer | Cut pool | Values of nonzeros |
+| `cutpool_lower` | pointer | Cut pool | Lower bounds for each cut |
+| `cutpool_upper` | pointer | Cut pool | Upper bounds for each cut |
+
+---
+
+## User interrupt
+
+For all non-logging callbacks, you can interrupt the corresponding solver by setting `data_in->user_interrupt` to a nonzero value. HiGHS will stop and return to the caller at the next safe point.
+
+```cpp
+void myCallback(const int callback_type, const char* message,
+                const HighsCallbackDataOut* data_out,
+                HighsCallbackDataIn* data_in,
+                void* user_callback_data) {
+    // Stop the MIP solver if gap is below 1%
+    if (callback_type == kCallbackMipInterrupt) {
+        if (data_out->mip_gap < 0.01) {
+            data_in->user_interrupt = 1;
+        }
+    }
+}
+```
+
+---
+
+## Python example: GAP instance with cut pool callback
+
+The following example solves a Generalized Assignment Problem (GAP) using the `highspy` Python interface, and registers a callback that prints each cut as it is generated.
+
+```python
+# An example of solving the Generalized Assignment Problem (GAP) using highspy
+# Also demonstrates how to use callbacks to print cuts as they are found
+from highspy import Highs
+import numpy as np
+
+input_data = ''' 5 15
+17 21 22 18 24 15 20 18 19 18 16 22 24 24 16
+23 16 21 16 17 16 19 25 18 21 17 15 25 17 24
+16 20 16 25 24 16 17 19 19 18 20 16 17 21 24
+19 19 22 22 20 16 19 17 21 19 25 23 25 25 25
+18 19 15 15 21 25 16 16 23 15 22 17 19 22 24
+8 15 14 23 8 16 8 25 9 17 25 15 10 8 24
+15 7 23 22 11 11 12 10 17 16 7 16 10 18 22
+21 20 6 22 24 10 24 9 21 14 11 14 11 19 16
+20 11 8 14 9 5 6 19 19 7 6 6 13 9 18
+8 13 13 13 10 20 25 16 16 17 10 10 5 12 23
+36 34 38 27 33
+'''.split()
+
+# Parse input
+M = int(input_data[0])
+J = int(input_data[1])
+idx = np.cumsum([2, M * J, M * J, M])
+cost = np.array(input_data[idx[0]:idx[1]], dtype=np.float64).reshape((M, J))
+size = np.array(input_data[idx[1]:idx[2]], dtype=np.float64).reshape((M, J))
+capacity = np.array(input_data[idx[2]:idx[3]], dtype=np.float64)
+
+# Build model
+model = Highs()
+
+X = model.addBinaries(M, J)
+
+# Assign each job to exactly one machine
+model.addConstrs(X[:, j].sum() == 1 for j in range(J))
+
+# Each machine can only take jobs that fit
+model.addConstrs((size[m, :] * X[m, :]).sum() <= capacity[m] for m in range(M))
+
+# Register a callback that prints each cut as it is found
+def printCuts(e):
+    for c in e.cuts:
+        print(c)
+
+model.cbMipGetCutPool += printCuts
+
+# Minimize total cost
+model.minimize((cost * X).sum())
+
+# Print solution
+print(model.getObjectiveValue())
+
+np.set_printoptions(formatter={'all': lambda x: str(x)})
+for m in range(M):
+    jobs_on_machine = np.nonzero(model.vals(X[m, :]) > 0)[0]
+    print(jobs_on_machine)
+```
+
+<Note>
+  The `cbMipGetCutPool +=` syntax is the Python event-handler pattern for registering callbacks in `highspy`. It is equivalent to calling `setCallback` and `startCallback` for `kCallbackMipGetCutPool` in C/C++.
+</Note>
+
+<Warning>
+  The `kCallbackMipUserSolution` callback introduces external data into the MIP solver at the user's discretion. This makes solver behaviour generally non-deterministic.
+</Warning>

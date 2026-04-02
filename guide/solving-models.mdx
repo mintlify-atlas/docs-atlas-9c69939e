@@ -1,0 +1,190 @@
+---
+title: "Solving models"
+description: "Call run() to solve the incumbent model, control the objective sense, and provide hot-start data to speed up repeated solves."
+---
+
+Once a model is defined in HiGHS, solving it is a single method call. This page covers the core solve workflow and the options that most commonly influence it.
+
+## Calling `run()`
+
+`run()` solves the incumbent model and returns a `HighsStatus` value.
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+inf = highspy.kHighsInf
+
+# Build a small LP
+h.addVar(0, 4)
+h.addVar(1, inf)
+h.changeColCost(0, 1)
+h.changeColCost(1, 1)
+h.addRow(-inf, 7, 1, np.array([1]), np.array([1.0]))
+h.addRow(5, 15, 2, np.array([0, 1]), np.array([1.0, 2.0]))
+h.addRow(6, inf, 2, np.array([0, 1]), np.array([3.0, 2.0]))
+
+# Solve
+status = h.run()
+
+model_status = h.getModelStatus()
+print("Model status:", h.modelStatusToString(model_status))
+print("Objective:", h.getInfo().objective_function_value)
+```
+
+<Note>
+  `run()` returns a `HighsStatus` (`kOk`, `kWarning`, or `kError`) that reflects whether HiGHS executed without errors — not whether the model is optimal. Always check `getModelStatus()` for the optimization outcome.
+</Note>
+
+## Objective sense
+
+HiGHS minimizes by default. To maximize, change the sense before calling `run()`:
+
+<Tabs>
+  <Tab title="Python (highspy)">
+    ```python
+    import highspy
+
+    h = highspy.Highs()
+
+    # When building via HighsLp struct
+    lp = highspy.HighsLp()
+    lp.sense_ = highspy.ObjSense.kMaximize
+    h.passModel(lp)
+
+    # Or change the sense on the incumbent model directly
+    h.changeObjectiveSense(highspy.ObjSense.kMaximize)
+    h.run()
+    ```
+  </Tab>
+  <Tab title="Python (modelling API)">
+    ```python
+    import highspy
+
+    h = highspy.Highs()
+
+    x1 = h.addVariable()
+    x2 = h.addVariable()
+
+    h.addConstr(x1 + 2*x2 <= 80)
+    h.addConstr(x1 + 4*x2 <= 120)
+
+    # maximize() sets the sense and calls run()
+    h.maximize(10*x1 + 25*x2)
+
+    print("x1 =", h.val(x1))
+    print("x2 =", h.val(x2))
+    ```
+  </Tab>
+</Tabs>
+
+## Hot starting
+
+HiGHS can begin a solve from a user-supplied solution or basis. A good starting point often dramatically reduces iteration counts.
+
+### Hot-starting an LP
+
+Pass a `HighsBasis` to `setBasis` before calling `run()`. HiGHS tolerates imperfect bases:
+
+- **Too many basic variables** — HiGHS makes some nonbasic to reach the correct dimension.
+- **Too few basic variables** — HiGHS supplements with slack basics.
+- **Nonbasic variables at ambiguous bounds** — you only need to specify the bound side for boxed (double-bounded) variables.
+
+```python
+import highspy
+
+h = highspy.Highs()
+h.readModel("check/instances/25fv47.mps")
+
+# Initial solve
+h.run()
+iters_cold = h.getInfo().simplex_iteration_count
+print("Cold start iterations:", iters_cold)
+
+# Save the optimal basis, then reset the solver state
+basis = h.getBasis()
+h.clearSolver()
+
+# Warm-start from the saved basis
+h.setBasis(basis)
+h.run()
+iters_warm = h.getInfo().simplex_iteration_count
+print("Warm start iterations:", iters_warm)
+```
+
+To reset to a logical (all-slack) basis:
+
+```python
+h.setBasis()   # no argument clears to logical basis
+h.run()
+```
+
+### Hot-starting a MIP
+
+For mixed-integer programs, pass a (partial) primal solution via `setSolution`. HiGHS uses it to compute an initial primal bound.
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+
+# Build or load a MIP
+x = h.addBinaries(5)
+h.addConstr((x * [4, 3, 1, 5, 4]).sum() <= 11)
+h.maximize((x * [8, 5, 3, 11, 7]).sum())
+
+# Re-solve from the known solution
+h.clearSolver()
+h.setSolution(h.getSolution())
+h.run()
+
+# Or supply a sparse partial solution: fix variables 0 and 3 to 1
+h.clearSolver()
+index = np.array([0, 3])
+value = np.array([1.0, 1.0])
+h.setSolution(2, index, value)
+h.run()
+```
+
+<Note>
+  If the integer variables in the supplied solution are all fixed to integer values, HiGHS solves the resulting LP (or sub-MIP if the assignment is partial) to check feasibility, then uses any feasible solution as the MIP's initial incumbent.
+</Note>
+
+## Presolve
+
+HiGHS applies presolve by default before every solve. Presolve reduces model size, and the time saved almost always exceeds the cost of the transformation. After the reduced model is solved, a cheap postsolve step recovers the solution to the original model.
+
+<Tip>
+  The one exception: if a valid basis exists for an LP, HiGHS skips presolve and starts the simplex directly from the basis.
+</Tip>
+
+To disable presolve:
+
+```python
+h.setOptionValue("presolve", "off")
+h.run()
+```
+
+To re-enable:
+
+```python
+h.setOptionValue("presolve", "on")
+```
+
+### Checking solver output
+
+Suppress console output for small models or automated workflows:
+
+```python
+h.setOptionValue("log_to_console", False)
+h.run()
+```
+
+Or redirect output to a file:
+
+```python
+h.setOptionValue("log_file", "highs.log")
+h.run()
+```

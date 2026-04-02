@@ -1,0 +1,129 @@
+---
+title: "C# (NuGet)"
+description: "Use HiGHS from C# via the Highs.Native NuGet package or by calling the C API directly through P/Invoke."
+---
+
+## Installation
+
+The `Highs.Native` NuGet package is the fastest way to get started. Add it to your C# project with the `dotnet` CLI:
+
+```shell
+dotnet add package Highs.Native --version 1.13.1
+```
+
+The package is published at [nuget.org/packages/Highs.Native](https://www.nuget.org/packages/Highs.Native/) and includes prebuilt runtime libraries for all major platforms:
+
+<CardGroup cols={3}>
+  <Card title="Windows x64" icon="windows" />
+  <Card title="Windows x32" icon="windows" />
+  <Card title="Linux x64" icon="linux" />
+  <Card title="Linux ARM64" icon="linux" />
+  <Card title="macOS x64" icon="apple" />
+  <Card title="macOS ARM64" icon="apple" />
+</CardGroup>
+
+## Basic usage
+
+The example below solves an LP and then a QP by adding a Hessian. It uses the high-level `HighsLpSolver` class from `highs_csharp_api.cs`, which wraps the C P/Invoke bindings.
+
+```csharp
+using System;
+using Highs;
+
+class Program {
+    static void Main(string[] args) {
+        // Solve the LP:
+        //   minimize x_2 + (1/2)(2x_1^2 - 2x_1*x_3 + 0.2x_2^2 + 2x_3^2)
+        //   subject to  x_1 + x_2 + x_3 >= 1;  x >= 0
+
+        double[] cc = {0, 1, 0};
+        double[] cl = {0, 0, 0};
+        double[] cu = {1.0e30, 1.0e30, 1.0e30};
+        double[] rl = {1};
+        double[] ru = {1.0e30};
+        int[] astart = {0, 3};
+        int[] aindex = {0, 1, 2};
+        double[] avalue = {1, 1, 1};
+
+        HighsObjectiveSense sense = HighsObjectiveSense.kMinimize;
+        double offset = 0;
+        HighsMatrixFormat a_format = HighsMatrixFormat.kRowwise;
+
+        HighsModel model = new HighsModel(
+            cc, cl, cu, rl, ru,
+            astart, aindex, avalue,
+            null, offset, a_format, sense
+        );
+
+        HighsLpSolver solver = new HighsLpSolver();
+
+        HighsStatus status = solver.passLp(model);
+        status = solver.run();
+        HighsSolution sol = solver.getSolution();
+        HighsBasis bas = solver.getBasis();
+        HighsModelStatus modelStatus = solver.GetModelStatus();
+
+        Console.WriteLine("Status: " + status);
+        Console.WriteLine("Model status: " + modelStatus);
+
+        for (int i = 0; i < sol.colvalue.Length; i++)
+            Console.WriteLine("x[" + i + "] = " + sol.colvalue[i]);
+
+        for (int i = 0; i < sol.rowvalue.Length; i++)
+            Console.WriteLine("Row[" + i + "] activity = " + sol.rowvalue[i]);
+
+        // Upgrade to a QP by passing a Hessian
+        int dim = 3;
+        int[] qstart = {0, 2, 3, 4};
+        int[] qindex = {0, 1, 1, 2};
+        double[] qvalue = {2, -1, 0.2, 2};
+        HessianFormat q_format = HessianFormat.kTriangular;
+
+        HighsHessian hessian = new HighsHessian(dim, qstart, qindex, qvalue, q_format);
+        status = solver.passHessian(hessian);
+        status = solver.run();
+        sol = solver.getSolution();
+        modelStatus = solver.GetModelStatus();
+
+        Console.WriteLine("\nAfter adding Hessian:");
+        Console.WriteLine("Model status: " + modelStatus);
+        for (int i = 0; i < sol.colvalue.Length; i++)
+            Console.WriteLine("x[" + i + "] = " + sol.colvalue[i]);
+    }
+}
+```
+
+## Using the C API directly
+
+All P/Invoke declarations are in `HiGHS/highs/interfaces/highs_csharp_api.cs`. Copy this file into your project — you do not need to write any P/Invoke bindings yourself.
+
+<Note>
+  Make sure the native HiGHS library (`highs.dll`, `libhighs.so`, or `libhighs.dylib` depending on your platform) is discoverable at runtime. Copying it next to your executable works on all platforms. On Linux, a system-wide install via your package manager also works.
+
+  If the library name differs from the default, update the `highslibname` constant in `highs_csharp_api.cs`. See [Microsoft's cross-platform P/Invoke guide](https://learn.microsoft.com/en-us/dotnet/standard/native-interop/cross-platform) for details.
+</Note>
+
+## Building locally
+
+To build the NuGet package from source, enable both the `CSHARP` and `BUILD_DOTNET` CMake flags:
+
+<Steps>
+  <Step title="Configure CMake">
+    ```bash
+    cmake -S. -Bbuild -DCSHARP=ON -DBUILD_DOTNET=ON
+    ```
+  </Step>
+  <Step title="Pack the NuGet package">
+    From `build/dotnet/Highs.Native`:
+
+    ```shell
+    dotnet pack -c Release /p:Version=<version>
+    ```
+  </Step>
+</Steps>
+
+See `nuget/README.md` in the repository for full details.
+
+<Tip>
+  Many thanks to Markus-Ludwig Wermer and the team at MENTZ GmbH for the NuGet packaging support.
+</Tip>

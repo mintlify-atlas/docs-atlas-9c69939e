@@ -1,0 +1,201 @@
+---
+title: "Modifying models"
+description: "Inspect and change the incumbent model's data — costs, bounds, coefficients, and structure — without rebuilding from scratch."
+---
+
+After a model is loaded or built, HiGHS provides methods to read back model data and to modify costs, bounds, and constraint matrix coefficients. This is useful for sensitivity analysis, re-solving under different parameters, and incremental problem construction.
+
+## Extracting model data
+
+### Counts
+
+```python
+num_col = h.getNumCol()    # number of variables
+num_row = h.getNumRow()    # number of constraints
+num_nz  = h.getNumNz()     # number of constraint matrix nonzeros
+```
+
+### Single column or row
+
+`getCol` and `getRow` return cost/bounds for one column or row. Use `getColEntries` and `getRowEntries` to also get the nonzero indices and values for that column or row.
+
+```python
+# Returns (status, cost, lower, upper, num_nz, indices, values)
+status, cost, lower, upper, num_nz, indices, values = h.getCol(col_index)
+
+# Returns (status, lower, upper, num_nz, indices, values)
+status, lower, upper, num_nz, indices, values = h.getRow(row_index)
+```
+
+### Single matrix coefficient
+
+```python
+status, value = h.getCoeff(row_index, col_index)
+print(f"A[{row_index}, {col_index}] = {value}")
+```
+
+### Multiple columns or rows
+
+Use the range variant to extract a contiguous block:
+
+```python
+# Get columns 0 through 3 (inclusive)
+status, num_col_got, costs, lowers, uppers, num_nz, starts, indices, values = \
+    h.getCols(0, 3, ...)
+```
+
+Or pass an array of specific indices. See the API reference for the full signatures of `getCols`, `getRows`, `getColsEntries`, and `getRowsEntries`.
+
+## Changing the objective sense
+
+```python
+import highspy
+
+# Switch from minimization (default) to maximization
+h.changeObjectiveSense(highspy.ObjSense.kMaximize)
+
+# Revert to minimization
+h.changeObjectiveSense(highspy.ObjSense.kMinimize)
+```
+
+## Changing costs and bounds
+
+### Single column
+
+```python
+# Change the objective coefficient of column 2 to 5.0
+h.changeColCost(2, 5.0)
+
+# Change variable bounds: column 1 in [0, 10]
+h.changeColBounds(1, 0.0, 10.0)
+```
+
+### Single row
+
+```python
+# Change the bounds of row 0 to [2.0, inf)
+h.changeRowBounds(0, 2.0, highspy.kHighsInf)
+```
+
+### Multiple columns or rows — by index set
+
+Pass a count, an array of indices, and an array of new values:
+
+```python
+import numpy as np
+
+# Change costs of columns 0 and 2
+h.changeColsCost(2, np.array([0, 2]), np.array([1.0, 3.0]))
+
+# Change bounds of columns 0 and 1
+h.changeColsBounds(
+    2,
+    np.array([0, 1]),
+    np.array([0.0, 0.0]),   # new lower bounds
+    np.array([5.0, 8.0]),   # new upper bounds
+)
+
+# Change bounds of rows 0 and 2
+h.changeRowsBounds(
+    2,
+    np.array([0, 2]),
+    np.array([1.0, 0.0]),   # new lower bounds
+    np.array([10.0, 5.0]),  # new upper bounds
+)
+```
+
+### Multiple columns — by contiguous range
+
+```python
+# Change costs of columns 0 through 4 (inclusive)
+h.changeColsCost(0, 4, np.array([1.0, 2.0, 3.0, 4.0, 5.0]))
+
+# Change bounds of rows 0 through 2
+h.changeRowsBounds(0, 2, np.array([0.0, 0.0, 0.0]), np.array([10.0, 10.0, 10.0]))
+```
+
+## Changing a matrix coefficient
+
+```python
+# Set A[row=1, col=0] to 2.5
+h.changeCoeff(1, 0, 2.5)
+```
+
+`changeCoeff` can insert a new nonzero (if the entry did not exist) or remove one (by setting the value to 0.0).
+
+## Complete modification example
+
+```python
+import highspy
+import numpy as np
+
+h = highspy.Highs()
+inf = highspy.kHighsInf
+
+# Build the initial LP
+h.addVar(0, 4)
+h.addVar(1, inf)
+h.changeColCost(0, 1)
+h.changeColCost(1, 1)
+h.addRow(-inf, 7, 1, np.array([1]), np.array([1.0]))
+h.addRow(5, 15, 2, np.array([0, 1]), np.array([1.0, 2.0]))
+h.addRow(6, inf, 2, np.array([0, 1]), np.array([3.0, 2.0]))
+
+h.setOptionValue("log_to_console", False)
+h.run()
+print("Initial objective:", h.getInfo().objective_function_value)
+
+# Tighten variable 1's upper bound and re-solve
+h.changeColBounds(1, 1, 5)
+h.run()
+print("After tightening x1 upper bound:", h.getInfo().objective_function_value)
+
+# Change the objective to maximize
+h.changeObjectiveSense(highspy.ObjSense.kMaximize)
+h.run()
+print("Maximization objective:", h.getInfo().objective_function_value)
+
+# Update a matrix coefficient
+h.changeCoeff(0, 1, 2.0)   # was 1.0 in row 0, col 1
+h.run()
+print("After coefficient change:", h.getInfo().objective_function_value)
+```
+
+## Adding and deleting rows and columns
+
+You can extend or trim the model dynamically.
+
+### Adding rows and columns
+
+```python
+# Add a single variable: cost=2, bounds=[0, inf)
+h.addVar(0, inf)
+h.changeColCost(h.getNumCol() - 1, 2.0)
+
+# Add a new constraint: 3*x0 + x1 <= 12
+h.addRow(-inf, 12, 2, np.array([0, 1]), np.array([3.0, 1.0]))
+```
+
+### Deleting by index range
+
+```python
+# Delete rows 2 through 4 (inclusive)
+h.deleteRows(2, 4)
+
+# Delete columns 1 through 2
+h.deleteCols(1, 2)
+```
+
+### Deleting by set
+
+```python
+# Delete rows 0 and 3
+h.deleteRows(2, np.array([0, 3]))
+
+# Delete columns 1 and 4
+h.deleteCols(2, np.array([1, 4]))
+```
+
+<Note>
+  After deleting rows or columns, the remaining indices are renumbered contiguously. Any stored index values (e.g. from a previous `getCol`) may no longer refer to the same entities.
+</Note>

@@ -1,0 +1,130 @@
+---
+title: "Community interfaces"
+description: "Third-party HiGHS bindings for JavaScript, MATLAB, R, Rust, AMPL, and GAMS — maintained by the community."
+---
+
+<Note>
+  The interfaces on this page are not officially supported by the HiGHS development team. For bug reports or feature requests, open an issue in the respective project's repository.
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="highs-js (browser / WASM)" icon="js" href="https://github.com/lovasoa/highs-js">
+    Run HiGHS directly in the browser via WebAssembly. Available on npm as the `highs` package. See the [live demo](https://lovasoa.github.io/highs-js/).
+  </Card>
+  <Card title="highs-solver (Node.js)" icon="node-js" href="https://www.npmjs.com/package/highs-solver">
+    Native Node.js interface to HiGHS. Runs server-side without WASM.
+  </Card>
+  <Card title="HiGHSMEX (MATLAB)" icon="chart-line" href="https://github.com/savyasachi/HiGHSMEX">
+    MEX interface providing full HiGHS functionality in MATLAB. Pre-built binaries available for Windows and macOS.
+  </Card>
+  <Card title="MATLAB 2024a built-in" icon="chart-bar" href="https://www.mathworks.com/help/optim/ug/highs.html">
+    The HiGHS MIP and dual simplex LP solvers are available natively in MATLAB since release 2024a — no separate installation needed.
+  </Card>
+  <Card title="highs R package" icon="r-project" href="https://cran.r-project.org/web/packages/highs/index.html">
+    R interface published on CRAN. Install with `install.packages("highs")`.
+  </Card>
+  <Card title="highs Rust crate" icon="rust" href="https://crates.io/crates/highs">
+    Rust bindings for HiGHS on crates.io. Add to `Cargo.toml` with `highs = "*"`.
+  </Card>
+  <Card title="good_lp (Rust modeler)" icon="rust" href="https://crates.io/crates/good_lp">
+    A Rust linear programming modeler that supports HiGHS as a backend solver.
+  </Card>
+  <Card title="AMPL" icon="calculator" href="https://dev.ampl.com/solvers/highs/index.html">
+    Use HiGHS as a solver within AMPL. See the AMPL documentation for setup and solver options.
+  </Card>
+  <Card title="GAMS (GAMSlinks)" icon="chart-network" href="https://github.com/coin-or/GAMSlinks/">
+    HiGHS is available through GAMSlinks, including [pre-built libraries](https://github.com/coin-or/GAMSlinks/releases).
+  </Card>
+</CardGroup>
+
+## JavaScript / Node.js
+
+### Browser (highs-js)
+
+`highs-js` compiles HiGHS to WebAssembly, making it runnable directly in a browser with no server required.
+
+```bash
+npm install highs
+```
+
+```javascript
+import HiGHS from "highs";
+
+const highs = await HiGHS();
+const result = highs.solve(`
+  Minimize
+    obj: x + y
+  Subject To
+    c1: x + 2 y >= 5
+  Bounds
+    0 <= x
+    1 <= y
+  End
+`);
+console.log(result.Columns);
+```
+
+### Node.js (highs-solver)
+
+`highs-solver` provides a native Node.js interface without the WASM overhead.
+
+```bash
+npm install highs-solver
+```
+
+## MATLAB
+
+### HiGHSMEX
+
+HiGHSMEX exposes the full HiGHS API as a MATLAB MEX file. Pre-built binaries (`.mex` files) for Windows and macOS are available in the [repository](https://github.com/savyasachi/HiGHSMEX). Build from source on Linux using the instructions in `README.md`.
+
+<Note>
+  HiGHSMEX does not currently support: reading problem data from a model file; setting row/column names or an objective name; or advanced basis operations.
+</Note>
+
+### MATLAB 2024a
+
+The HiGHS MIP and dual simplex LP solvers are built into MATLAB as of release 2024a and run on all supported architectures. No separate installation is required.
+
+## R
+
+Install the `highs` package directly from CRAN:
+
+```r
+install.packages("highs")
+```
+
+The package wraps the HiGHS C API and supports LP, MIP, and QP problems. See the [CRAN page](https://cran.r-project.org/web/packages/highs/index.html) for documentation and vignettes.
+
+## Rust
+
+### highs crate
+
+Add HiGHS to your Rust project:
+
+```toml Cargo.toml
+[dependencies]
+highs = "*"
+```
+
+The crate is published at [crates.io/crates/highs](https://crates.io/crates/highs).
+
+### good_lp
+
+`good_lp` is a Rust LP/MIP modeler with HiGHS as a supported backend:
+
+```toml Cargo.toml
+[dependencies]
+good_lp = { version = "*", features = ["highs"] }
+```
+
+## AMPL
+
+HiGHS is available as a solver in AMPL. See the [AMPL solver documentation](https://dev.ampl.com/solvers/highs/index.html) for installation instructions and a full list of supported solver options.
+
+## GAMS
+
+The GAMSlinks project provides a HiGHS interface for GAMS, including pre-built shared libraries for Linux, macOS, and Windows.
+
+- Source: [github.com/coin-or/GAMSlinks](https://github.com/coin-or/GAMSlinks/)
+- Pre-built releases: [GAMSlinks releases](https://github.com/coin-or/GAMSlinks/releases)

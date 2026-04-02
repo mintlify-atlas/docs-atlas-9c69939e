@@ -1,0 +1,148 @@
+---
+title: "Python (highspy)"
+description: "Install highspy, initialize HiGHS, and solve your first model from Python."
+---
+
+`highspy` is the official Python interface for HiGHS. It ships as a prebuilt wheel on PyPI — no separate C++ build step is required.
+
+## Install
+
+<CodeGroup>
+
+```bash pip
+pip install highspy
+```
+
+</CodeGroup>
+
+Verify the installation:
+
+```bash
+python -c "import highspy; print(highspy.__version__)"
+```
+
+## Initialize
+
+Every script starts by importing the package and creating a `Highs` instance:
+
+```python
+import highspy
+
+h = highspy.Highs()
+```
+
+## Suppress output
+
+By default HiGHS prints a solve log to the console. To silence it:
+
+```python
+h.setOptionValue('output_flag', False)
+```
+
+To redirect logging to a file instead:
+
+```python
+h.setOptionValue('log_file', 'highs.log')
+```
+
+<Note>
+  Unlike the C++ and C interfaces, `highspy` does not write to `Highs.log` automatically. You must set `log_file` explicitly if you want a log file.
+</Note>
+
+## Return status
+
+Most methods return a `HighsStatus` enum value indicating whether the call succeeded.
+
+| Value | Meaning |
+|---|---|
+| `HighsStatus.kOk` | Call completed successfully. |
+| `HighsStatus.kWarning` | Call completed with a recoverable warning. |
+| `HighsStatus.kError` | Call failed. |
+
+```python
+status = h.readModel('model.mps')
+if status == highspy.HighsStatus.kError:
+    raise RuntimeError("Failed to read model")
+```
+
+## Performance tip: convert solution arrays to lists
+
+Solution arrays returned by `getSolution()` are C++ vectors exposed via Python bindings. Accessing elements one-by-one from the raw object is significantly slower than first converting to a Python list.
+
+```python
+solution = h.getSolution()
+
+# Slow — avoid this in loops
+val = solution.col_value[i]
+
+# Fast — convert once, then index freely
+col_value = list(solution.col_value)
+val = col_value[i]
+```
+
+For a small LP solved in 0.025 s, direct vector access takes ~0.04 s to iterate; converting to a list first takes ~0.0001 s.
+
+## First example
+
+The following script solves a two-variable LP using the high-level modelling interface:
+
+$$\min \quad x_2 \qquad \text{s.t.} \quad x_2 - x_1 \geq 2, \quad x_1 + x_2 \geq 0$$
+
+```python minimal.py
+import highspy
+
+h = highspy.Highs()
+
+x1 = h.addVariable(lb=-h.inf)
+x2 = h.addVariable(lb=-h.inf)
+
+h.addConstrs(
+    x2 - x1 >= 2,
+    x1 + x2 >= 0,
+)
+
+h.minimize(x2)
+```
+
+HiGHS prints a solve log and terminates with `Optimal`. The optimal objective value is 1 (at $x_1 = -1$, $x_2 = 1$).
+
+## High-level modelling interface
+
+`highspy` includes a concise modelling layer built on top of the core API. Use it to express models naturally in Python.
+
+| Method | Description |
+|---|---|
+| `h.addVariable(lb, ub, obj, type, name)` | Add a single decision variable. |
+| `h.addConstr(expr)` | Add a linear constraint. |
+| `h.addConstrs(*exprs)` | Add multiple constraints at once. |
+| `h.minimize(obj)` | Minimize the given linear expression and solve. |
+| `h.maximize(obj)` | Maximize the given linear expression and solve. |
+| `h.val(var)` | Retrieve the solution value of a variable. |
+| `h.vals(vars)` | Retrieve solution values for an array of variables. |
+
+Example:
+
+```python
+import highspy
+
+h = highspy.Highs()
+
+# maximize 10x1 + 25x2
+# s.t.  x1 + 2x2 <=  80
+#        x1 + 4x2 <= 120
+#        x1, x2 >= 0
+x1 = h.addVariable()
+x2 = h.addVariable()
+
+h.addConstr(x1 + 2 * x2 <= 80)
+h.addConstr(x1 + 4 * x2 <= 120)
+
+h.maximize(10 * x1 + 25 * x2)
+
+print("x1 =", h.val(x1))
+print("x2 =", h.val(x2))
+```
+
+<Tip>
+  The high-level interface calls `run()` implicitly when you invoke `minimize()` or `maximize()`. For more control — setting options, examining intermediate results, or hot-starting — use the lower-level methods documented in [Python API methods](/api/python/methods).
+</Tip>
